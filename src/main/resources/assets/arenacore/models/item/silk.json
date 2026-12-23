@@ -1,0 +1,1 @@
+{"textures":{"web":"arenacore:item/silk","particle":"arenacore:item/silk"},"elements":[{"from":[-16,8,-16],"to":[32,8.02,32],"faces":{"up":{"texture":"#web","uv":[0,0,16,16]},"down":{"texture":"#web","uv":[0,0,16,16]}}}]}

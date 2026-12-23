@@ -1,0 +1,60 @@
+name: Arena Core build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'gradle/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - '.github/workflows/build.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'gradle/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Java 25 and Gradle cache
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Build and compile test classes
+        run: java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain --no-daemon assemble testClasses
+      - name: Run arena regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tests=(src/test/java/arena/core/*Test.java)
+          if (( ${#tests[@]} == 0 )); then
+            echo "No test entry points found" >&2
+            exit 1
+          fi
+          for file in "${tests[@]}"; do
+            cls="$(basename "$file" .java)"
+            java -cp build/classes/java/main:build/classes/java/test "arena.core.$cls"
+          done
+      - name: Upload mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arena-Core-jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-dev.jar
+          if-no-files-found: error

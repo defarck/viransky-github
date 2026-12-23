@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "arenacore",
+  "version": "0.23.0",
+  "name": "Arena Core",
+  "description": "Original arena game: lobby, draft and match preparation.",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "arena.core.Core"
+    ],
+    "client": [
+      "arena.core.ArenaUI"
+    ]
+  },
+  "mixins": [
+    "arenacore.mixins.json"
+  ],
+  "depends": {
+    "acid": ">=1.3.3",
+    "battlehud": ">=1.5.0",
+    "fabricloader": ">=0.19.3",
+    "minecraft": "26.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
