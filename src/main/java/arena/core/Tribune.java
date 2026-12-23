@@ -9,6 +9,7 @@ final class Tribune {
     final Map<UUID,Integer> wins=new HashMap<>();
     final Map<UUID,Integer> losses=new HashMap<>();
     final Applause hearts=new Applause();
+    final DuelBets bets=new DuelBets();
     int sequence;
 
     void start(){
@@ -16,7 +17,7 @@ final class Tribune {
     }
 
     void clear(){
-        hearts.clear();wins.clear();
+        hearts.clear();bets.clear();wins.clear();
         losses.clear();
     }
 
@@ -36,6 +37,31 @@ final class Tribune {
         if(!hearts.send(viewer.getUUID(),list.get(slot),amount))return 0;
         broadcast(s);
         return 1;
+    }
+
+    int bet(Session s,ServerPlayer viewer,int seq,int side,int amount){
+        Duel d=s.waves.fight;
+        UUID id=viewer.getUUID();
+        var list=d.shown();
+        if(seq!=sequence||!d.eligible(s,id)||d.countdown(s)<=0||
+            list.size()!=2||side<0||side>=2||list.contains(id)||!bets.place(s.funds,id,list.get(side),amount)){
+            viewer.sendSystemMessage(c("Ставка недоступна • проверь золото, время и выбранную сторону"));
+            return 0;
+        }
+        viewer.sendSystemMessage(c("Ставка принята • "+amount+" золота"));
+        s.sync(viewer,false);broadcast(s);
+        return 1;
+    }
+
+    void settle(Session s,UUID winner){
+        for(var entry:bets.settle(s.funds,winner).entrySet()){
+            var p=s.player(entry.getKey());
+            if(p==null)continue;
+            int paid=entry.getValue();
+            p.sendSystemMessage(c(winner==null?"Ставка возвращена • +"+paid+" золота":
+                paid>0?"Ставка выиграла • +"+paid+" золота":"Ставка проиграла"));
+            s.sync(p,false);
+        }
     }
 
     void update(Session s,ServerPlayer viewer,boolean open){
@@ -62,6 +88,13 @@ final class Tribune {
                   .append(',').append(losses.getOrDefault(id,0))
                   .append(',').append(hearts.names(id).values().stream().mapToInt(Integer::intValue).sum());
             }
+            var bet=bets.get(viewer.getUUID());
+            sb.append(';').append(s.gold.getOrDefault(viewer.getUUID(),0))
+              .append(';').append(bet==null?-1:list.indexOf(bet.target()))
+              .append(';').append(bet==null?0:bet.amount())
+              .append(';').append(bets.pool(list.get(0)))
+              .append(';').append(bets.pool(list.get(1)))
+              .append(';').append(d.eligible(s,viewer.getUUID())?1:0);
         }
         ServerPlayNetworking.send(viewer,new Panel(sb.toString()));
     }

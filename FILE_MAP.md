@@ -19,6 +19,7 @@
 | Овертайм | Overtime.java | Waves, Balance |
 | Дуэли и подготовка | Duel.java, DuelPlan.java | Waves, Balance.lethal |
 | Бесплатные сердца зрителей | Applause.java, Tribune.java | Duel, TribuneView; Core: /csc cheer |
+| Ставки виртуального золота | DuelBets.java, Tribune.java | Duel, TribuneView, MatchGold; Core: /csc bet |
 | Арены, точки телепорта, команды | Islands.java, Core.java | Point, Waves, Duel; R/islands/*.gz |
 | Экономика, книги, прокачка | HeroRules.java, MatchGold.java, Books.java | Traders, Core.Session.bonus, Shop |
 | Предметы, цены, рецепты | ShopRules.java, Shop.java | Market, Relics, Wards |
@@ -39,7 +40,7 @@
 | Герои, базовые формулы | HeroTest.java, TrioTest.java |
 | Драфт | DraftTest.java |
 | Волны, баланс, овертайм | RoundTest.java, BalanceTest.java, OvertimeTest.java |
-| Дуэли, сердца | DuelTest.java, ApplauseTest.java |
+| Дуэли, сердца | DuelTest.java, ApplauseTest.java, DuelBetsTest.java |
 | Экономика, магазин, награды | MatchGoldTest.java, ShopTest.java, PrizeTest.java |
 | Стэш | StashTest.java |
 

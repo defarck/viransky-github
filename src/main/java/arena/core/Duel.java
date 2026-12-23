@@ -37,6 +37,7 @@ final class Duel {
     void announce(Session s){
         upcoming.clear();
         fans.hearts.cancel();
+        fans.settle(s,null);
         if(!DuelPlan.due(s.waves.round,s.waves.plan)||available(s).isEmpty())return;
         var pool=new ArrayList<>(s.draft.members);
         pool.removeIf(id->!eligible(s,id));
@@ -75,12 +76,12 @@ final class Duel {
         int n=s.waves.round;
         if(!DuelPlan.due(n,s.waves.plan))return;
         var options=available(s);
-        if(options.isEmpty()){s.say("Дуэль пропущена • настрой /csc setduel");return;}
+        if(options.isEmpty()){fans.hearts.cancel();fans.settle(s,null);upcoming.clear();fans.broadcast(s);s.say("Дуэль пропущена • настрой /csc setduel");return;}
         var players=new ArrayList<UUID>();
         for(var id:s.draft.members){
             if(eligible(s,id))players.add(id);
         }
-        if(players.size()<2){fans.hearts.cancel();upcoming.clear();fans.broadcast(s);return;}
+        if(players.size()<2){fans.hearts.cancel();fans.settle(s,null);upcoming.clear();fans.broadcast(s);return;}
         lethal=Balance.lethal(players.size());
         if(upcoming.size()!=2||!players.containsAll(upcoming))announce(s);
         if(upcoming.size()!=2)return;
@@ -106,8 +107,12 @@ final class Duel {
         gold=null;pair.clear();upcoming.clear();prep=time=0;
     }
 
-    void finish(Session s,UUID loser){
+    void finish(Session s,UUID loser){finish(s,loser,false);}
+    void finish(Session s,UUID loser,boolean cancelled){
         var ids=List.copyOf(pair.keySet());
+        UUID winner=cancelled||loser==null||ids.size()!=2||!ids.contains(loser)?null:
+            ids.get(0).equals(loser)?ids.get(1):ids.get(0);
+        fans.settle(s,winner);
         if(ids.stream().anyMatch(id->s.player(id)==null))fans.hearts.cancel();else fans.hearts.next();
         fans.record(ids,loser);
         Relics.transfer(s,loser,ids);
@@ -135,7 +140,7 @@ final class Duel {
         if(!active())return;
         for(var id:pair.keySet()){
             var p=s.player(id);var a=pair.get(id);
-            if(p==null||!p.isAlive()||p.level()!=a.level(s.server)){finish(s,id);return;}
+            if(p==null||!p.isAlive()||p.level()!=a.level(s.server)){finish(s,id,p==null||p.level()!=a.level(s.server));return;}
             if(prep>0){
                 p.setDeltaMovement(Vec3.ZERO);
                 if(p.distanceToSqr(a.x(),a.y(),a.z())>0.000001)

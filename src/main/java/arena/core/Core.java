@@ -229,7 +229,7 @@ public final class Core implements ModInitializer {
         void leave(ServerPlayer p,boolean disconnect){
             UUID id=p.getUUID();
             if(!draft.members.contains(id))return;
-            if(waves.duel(p))waves.fight.finish(this,id);
+            if(waves.duel(p))waves.fight.finish(this,id,true);
             if(draft.members.size()==1)waves.reset();
             prizes.offers.remove(id);Gear.pending.remove(id);waves.clear(id);Traders.clear(p);bonus.remove(id);predictions.remove(id);damage.remove(id);ready.remove(id);
             var store=stores.remove(id);if(store!=null)store.clear(p);afterLoss.remove(id);var removed=ninja.remove(id);if(removed!=null)removed.clear();
@@ -266,7 +266,7 @@ public final class Core implements ModInitializer {
             if(build!=null)build.tick();
             if(server.getTickCount()%20==0&&(lobby!=null||!arenas.isEmpty()))for(var w:server.getAllLevels())if(w.isRaining()||w.isThundering())w.resetWeatherCycle();
             for(UUID id:List.copyOf(draft.members)){
-                if(player(id)==null){if(waves.fight.pair.containsKey(id))waves.fight.finish(this,id);draft.leave(id);assigned.remove(id);funds.remove(id);lives.remove(id);}
+                if(player(id)==null){if(waves.fight.pair.containsKey(id))waves.fight.finish(this,id,true);draft.leave(id);assigned.remove(id);funds.remove(id);lives.remove(id);}
             }
             for(var id:draft.members){
                 var p=player(id);if(p!=null){if(noFood(p)&&p.isUsingItem()&&p.getUseItem().has(net.minecraft.core.component.DataComponents.CONSUMABLE))p.stopUsingItem();p.getFoodData().setFoodLevel(20);p.getFoodData().setSaturation(0);}
@@ -460,6 +460,13 @@ public final class Core implements ModInitializer {
                     com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"sequence"),
                     com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"side"),
                     com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"hearts")))))));
+        root.then(literal("bet").then(argument("sequence",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0))
+            .then(argument("side",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,1))
+            .then(argument("gold",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1)).executes(x->
+                session(x.getSource()).waves.fight.fans.bet(session(x.getSource()),x.getSource().getPlayerOrException(),
+                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"sequence"),
+                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"side"),
+                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"gold")))))));
         root.then(literal("stash").then(argument("cell",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,3))
             .then(argument("revision",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0)).executes(x->
                 Stash.click(session(x.getSource()),x.getSource().getPlayerOrException(),
