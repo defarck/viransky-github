@@ -21,7 +21,7 @@ import static arena.core.Core.*;
 
 final class Traders {
     static final String[] ids={"forecast","upgrade","shop","trash"};
-    static final String[] names={"Трибуна","Кузнец","Лавка","Мусорка"};
+    static final String[] names={"Ставки","Кузнец","Лавка","Мусорка"};
     static final Identifier POWER=Identifier.fromNamespaceAndPath("arenacore","book_attack"),
         EXTRA=Identifier.fromNamespaceAndPath("arenacore","sharp_extra");
     static int role(Entity e){

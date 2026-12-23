@@ -36,15 +36,17 @@ final class Duel {
 
     void announce(Session s){
         upcoming.clear();
-        fans.hearts.cancel();
         fans.settle(s,null);
-        if(!DuelPlan.due(s.waves.round,s.waves.plan)||available(s).isEmpty())return;
+        var options=available(s);
+        if(!DuelPlan.due(s.waves.round,s.waves.plan)||options.isEmpty())return;
         var pool=new ArrayList<>(s.draft.members);
         pool.removeIf(id->!eligible(s,id));
         if(pool.size()<2)return;
         Collections.shuffle(pool);
         upcoming.addAll(pool.subList(0,2));
+        Collections.shuffle(options);arena=options.get(0);
         fans.start();
+        fans.automatic(s,upcoming);
         s.say("Следующая дуэль • "+s.player(pool.get(0)).getName().getString()+" против "+s.player(pool.get(1)).getName().getString());
         fans.broadcast(s);
     }
@@ -76,18 +78,18 @@ final class Duel {
         int n=s.waves.round;
         if(!DuelPlan.due(n,s.waves.plan))return;
         var options=available(s);
-        if(options.isEmpty()){fans.hearts.cancel();fans.settle(s,null);upcoming.clear();fans.broadcast(s);s.say("Дуэль пропущена • настрой /csc setduel");return;}
+        if(options.isEmpty()){fans.settle(s,null);upcoming.clear();fans.broadcast(s);s.say("Дуэль пропущена • настрой /csc setduel");return;}
         var players=new ArrayList<UUID>();
         for(var id:s.draft.members){
             if(eligible(s,id))players.add(id);
         }
-        if(players.size()<2){fans.hearts.cancel();fans.settle(s,null);upcoming.clear();fans.broadcast(s);return;}
+        if(players.size()<2){fans.settle(s,null);upcoming.clear();fans.broadcast(s);return;}
         lethal=Balance.lethal(players.size());
         if(upcoming.size()!=2||!players.containsAll(upcoming))announce(s);
         if(upcoming.size()!=2)return;
         players=new ArrayList<>(upcoming);
-        Collections.shuffle(options);
-        arena=options.get(0);
+        if(!options.contains(arena)){Collections.shuffle(options);arena=options.get(0);}
+        fans.automatic(s,players);
         center=points.get(arena+".center");
         pair.put(players.get(0),points.get(arena+".a"));
         pair.put(players.get(1),points.get(arena+".b"));
@@ -113,7 +115,6 @@ final class Duel {
         UUID winner=cancelled||loser==null||ids.size()!=2||!ids.contains(loser)?null:
             ids.get(0).equals(loser)?ids.get(1):ids.get(0);
         fans.settle(s,winner);
-        if(ids.stream().anyMatch(id->s.player(id)==null))fans.hearts.cancel();else fans.hearts.next();
         fans.record(ids,loser);
         Relics.transfer(s,loser,ids);
         reset();
@@ -170,5 +171,6 @@ final class Duel {
             }
         }
         if(--time<=0)finish(s,null);
+        else if(s.server.getTickCount()%20==0)fans.broadcast(s);
     }
 }

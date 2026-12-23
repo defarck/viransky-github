@@ -8,6 +8,7 @@ final class Stash {
     private final ItemStack[] items=new ItemStack[SIZE];
     private final Entry[] entries=new Entry[SIZE];
     private int revision;
+    ItemStack preview(int slot){return items[slot]==null?ItemStack.EMPTY:items[slot].copy();}
     boolean open(Core.Session s,ServerPlayer p){
         return unlocked(Traders.allowed(s,p)&&!s.shop(p.getUUID()).cookie,
             s.waves.mobs.containsKey(p.getUUID())||s.waves.returns.containsKey(p.getUUID()),

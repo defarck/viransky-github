@@ -70,6 +70,7 @@ public class ArenaUI implements ClientModInitializer{
         int[] defaults={82,71,86,67,66,78,75,74,72};
         for(int i=0;i<9;i++)keys[i]=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.arenacore.slot"+i,defaults[i],category));
         TribuneView.key=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.arenacore.tribune",74,category));
+        ClientPlayNetworking.registerGlobalReceiver(DuelInventory.ID,(packet,context)->TribuneView.inventory=packet);
         ClientPlayNetworking.registerGlobalReceiver(Panel.ID,(packet,context)->{
             if(packet.data().startsWith("chaos;")){Chaos.action(Integer.parseInt(packet.data().substring(6)));return;}
             if(packet.data().startsWith("fans;")){TribuneView.receive(packet.data());return;}
@@ -86,7 +87,7 @@ public class ArenaUI implements ClientModInitializer{
             if(draft()&&(Boolean.parseBoolean(state[9])||!old.equals(state[0])))mc().gui.setScreen(new Cards());
             else if(!draft()&&mc().gui.screen() instanceof Cards)mc().gui.setScreen(null);
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{state=new String[0];TribuneView.data=new String[0];});
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{state=new String[0];TribuneView.data=new String[0];TribuneView.inventory=null;});
         ClientTickEvents.END_CLIENT_TICK.register(client->{
             Chaos.tick();while(TribuneView.key.consumeClick())if(client.player!=null&&client.gui.screen()==null&&roster())client.gui.setScreen(new TribuneView());
             for(int i=0;i<9;i++)while(keys[i].consumeClick()){

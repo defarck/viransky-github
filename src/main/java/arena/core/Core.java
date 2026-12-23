@@ -453,13 +453,6 @@ public final class Core implements ModInitializer {
     private static void reply(CommandSourceStack src,String s){src.sendSuccess(()->c(s),false);}
     private static void commands(CommandDispatcher<CommandSourceStack> d){
         var root=literal("csc");
-        root.then(literal("cheer").then(argument("sequence",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0))
-            .then(argument("side",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,1))
-            .then(argument("hearts",com.mojang.brigadier.arguments.IntegerArgumentType.integer(50,5000)).executes(x->
-                session(x.getSource()).waves.fight.fans.send(session(x.getSource()),x.getSource().getPlayerOrException(),
-                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"sequence"),
-                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"side"),
-                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"hearts")))))));
         root.then(literal("bet").then(argument("sequence",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0))
             .then(argument("side",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,1))
             .then(argument("gold",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1)).executes(x->
@@ -648,6 +641,7 @@ public final class Core implements ModInitializer {
     }
     public void onInitialize(){
         net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.clientboundPlay().register(Panel.ID,Panel.CODEC);
+        net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.clientboundPlay().register(DuelInventory.ID,DuelInventory.CODEC);
         ServerEntityEvents.ENTITY_LOAD.register((e,w)->{
             Fighters.arrow(e);
             if(e instanceof net.minecraft.world.entity.monster.Vex v&&v.getOwner() instanceof net.minecraft.world.entity.Mob m)child(m,v);
