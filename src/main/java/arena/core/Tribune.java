@@ -60,7 +60,7 @@ final class Tribune {
     }
 
     void update(Session s,ServerPlayer viewer,boolean open){
-        if(!s.draft.members.contains(viewer.getUUID())||!ServerPlayNetworking.canSend(viewer,Panel.ID))return;
+        if(Bots.fake(viewer)||!s.draft.members.contains(viewer.getUUID())||!ServerPlayNetworking.canSend(viewer,Panel.ID))return;
         Duel d=s.waves.fight;
         var sb=new StringBuilder(open?"fans;1":"fans;0");
         var list=d.shown();

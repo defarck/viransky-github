@@ -306,7 +306,7 @@ final class Trio extends Sasuke {
         }
         if(confused!=null){
             if(chaos<=0||!enemy(s,player,confused))confused=null;
-            else if(chaos--%10==0&&ServerPlayNetworking.canSend(confused,Panel.ID))
+            else if(chaos--%10==0&&!Bots.fake(confused)&&ServerPlayNetworking.canSend(confused,Panel.ID))
                 ServerPlayNetworking.send(confused,new Panel("chaos;"+player.getRandom().nextInt(17)));
         }
         if(hidden>now()){

@@ -127,7 +127,7 @@ final class Waves {
             var point=s.arenas.get(s.assigned.get(id));
             var pending=s.prizes.offers.get(id);
             if(pending!=null)s.prizes.choose(p,pending.token(),0);
-            if(net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,Panel.ID))net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new Panel("rewardEnd"));
+            if(!Bots.fake(p)&&net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,Panel.ID))net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new Panel("rewardEnd"));
             p.closeContainer();
             if(duel(p))continue;
             if(point==null||!point.go(p,s.server)){s.say("Арена недоступна");s.stop();return;}

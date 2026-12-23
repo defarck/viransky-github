@@ -65,6 +65,7 @@ public final class Core implements ModInitializer {
         }
     }
     static final class Session {
+        final Bots bots=new Bots(this);
         final Map<UUID,Sasuke> ninja=new HashMap<>();
         final Map<UUID,Shop> stores=new HashMap<>();
         Shop shop(UUID id){return stores.computeIfAbsent(id,k->new Shop());}
@@ -199,7 +200,7 @@ public final class Core implements ModInitializer {
             var p=new Properties();snapshots.forEach((id,v)->p.setProperty(id.toString(),v.encode()));return write(recovery,p);
         }
         List<Map.Entry<String,Point>> usable(){return arenas.entrySet().stream().filter(e->e.getValue().level(server)!=null).toList();}
-        ServerPlayer player(UUID id){return server.getPlayerList().getPlayer(id);}
+        ServerPlayer player(UUID id){var bot=bots.player(id);return bot!=null?bot:server.getPlayerList().getPlayer(id);}
         void say(String s){for(UUID id:draft.members){var p=player(id);if(p!=null)p.sendSystemMessage(c(s));}}
         boolean protectedPlayer(ServerPlayer p){return waves.fight.frozen(p)||draft.members.contains(p.getUUID())&&draft.phase!=Phase.RUNNING;}
         void restore(ServerPlayer p){
@@ -214,14 +215,14 @@ public final class Core implements ModInitializer {
             if(!p.isAlive()){p.sendSystemMessage(c("Сначала возродись."));return;}
             restore(p);
             if(!draft.join(id)){p.sendSystemMessage(c("Матч уже начался или лобби заполнено."));return;}
-            snapshots.put(id,Snapshot.of(p));
-            if(!saveSnapshots()){
+            if(!Bots.fake(p))snapshots.put(id,Snapshot.of(p));
+            if(!Bots.fake(p)&&!saveSnapshots()){
                 snapshots.remove(id);draft.leave(id);p.sendSystemMessage(c("Не удалось сохранить состояние. Вход отменён."));return;
             }
             p.closeContainer();p.stopRiding();
             if(!lobby.go(p,server)){draft.leave(id);restore(p);return;}
             p.setGameMode(GameType.ADVENTURE);
-            if(!net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,Panel.ID))bar.addPlayer(p);
+            if(!Bots.fake(p)&&!net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,Panel.ID))bar.addPlayer(p);
             sync(p,false);
             say(p.getName().getString()+" вошёл в лобби ("+draft.members.size()+"/"+draft.rules.max()+")");
         }
@@ -240,10 +241,11 @@ public final class Core implements ModInitializer {
             }
             draft.leave(id);assigned.remove(id);funds.remove(id);lives.remove(id);bar.removePlayer(p);
             if(!disconnect){
-                if(net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,Panel.ID))net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new Panel(""));
+                if(!Bots.fake(p)&&net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,Panel.ID))net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new Panel(""));
                 restore(p);
             }
             p.sendSystemMessage(c("Ты покинул арену."));
+            if(p instanceof BotPlayer bot)bots.remove(bot);
         }
         void stop(){
             afterLoss.clear();ninja.values().forEach(Sasuke::clear);ninja.clear();multiplayer=false;waves.reset();
@@ -272,6 +274,7 @@ public final class Core implements ModInitializer {
                 var p=player(id);if(p!=null){if(noFood(p)&&p.isUsingItem()&&p.getUseItem().has(net.minecraft.core.component.DataComponents.CONSUMABLE))p.stopUsingItem();p.getFoodData().setFoodLevel(20);p.getFoodData().setSaturation(0);}
             }
             boolean enough=usable().size()>=draft.members.size()&&lobby!=null&&lobby.level(server)!=null;
+            bots.draftTick();
             draft.tick(enough);
             if(shown!=draft.phase){
                 shown=draft.phase;
@@ -302,6 +305,7 @@ public final class Core implements ModInitializer {
             }
             if(draft.phase==Phase.PREPARE)waves.fight.lobbyTick(this);
             if(draft.phase==Phase.RUNNING){if(checkEnd())return;waves.tick(this);}
+            bots.tick();
             if(draft.phase==Phase.RUNNING)for(UUID id:draft.members){
                 var q=player(id);if(q==null||!q.isAlive())continue;
                 Gear.tick(q,waves.mobs.containsKey(id),waves.duel(q));
@@ -322,7 +326,7 @@ public final class Core implements ModInitializer {
         }
         void sync(ServerPlayer p,boolean open){
             UUID id=p.getUUID();
-            if(!net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,Panel.ID))return;
+            if(Bots.fake(p)||!net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,Panel.ID))return;
             var h=draft.picks.get(id);
             int mask=0;
             for(var b:draft.banned)mask|=1<<b.ordinal();
@@ -347,6 +351,7 @@ public final class Core implements ModInitializer {
             net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new Panel(line+";"+shop(id).status(this)+shop(id).stash.state(this,p)));
         }
         void menu(ServerPlayer p){
+            if(Bots.fake(p))return;
             if(draft.members.contains(p.getUUID())&&shop(p.getUUID()).cookie){sync(p,true);return;}
             if(!draft.members.contains(p.getUUID())||(draft.phase!=Phase.BAN&&draft.phase!=Phase.PICK)){p.sendSystemMessage(c("Выбор сейчас недоступен."));return;}
             if(net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,Panel.ID)){sync(p,true);return;}
@@ -451,8 +456,36 @@ public final class Core implements ModInitializer {
         if(s.build!=null||s.draft.phase!=Phase.WAITING||!s.draft.members.isEmpty()){c.sendFailure(Core.c("Сначала останови матч: /csc stop"));return false;}return true;
     }
     private static void reply(CommandSourceStack src,String s){src.sendSuccess(()->c(s),false);}
+    static int useSlot(Session s,ServerPlayer p,int slot){
+        if(slot<0||slot>8)return 0;
+            if(Duo.stunned(s,p)||s.waves.fight.frozen(p)||s.draft.phase!=Phase.RUNNING||!s.draft.members.contains(p.getUUID())||p.containerMenu!=p.inventoryMenu||p.isSpectator()||!p.isAlive())return 0;
+            int index=9+slot;
+            var token=p.getInventory().getItem(index);if(Shop.key(token)>=0)return s.shop(p.getUUID()).cast(s,p,token,null);var ninja=s.ninja.get(p.getUUID());if(ninja!=null){
+                int k=Sasuke.binding(p.getInventory().getItem(index));
+                if(s.shop(p.getUUID()).reveal>0&&k==0&&(ninja instanceof Duo it&&it.eye||ninja instanceof Fighters f&&f.base==6))return 0;
+                return k<0?0:ninja.cast(s,p,k);
+            }
+            int i=Skills.resolve(p.getInventory().getItem(index),index-9,s.draft.picks.get(p.getUUID()).ordinal());
+            if(i<0){p.sendSystemMessage(c("В слоте нет умения"),true);return 0;}
+            int now=s.server.getTickCount();
+            var cd=s.ready.computeIfAbsent(p.getUUID(),k->new int[6]);
+            if(cd[i]>now)return 0;
+            if(!Skills.activate(p,i)){p.sendSystemMessage(c("Нет цели или эффект уже активен"),true);return 0;}
+            cd[i]=now+Relics.cd(p,Skills.cd[i]);
+            p.sendSystemMessage(c(Skills.names[i]),true);s.sync(p,false);
+            return 1;
+    }
     private static void commands(CommandDispatcher<CommandSourceStack> d){
         var root=literal("csc");
+        root.then(literal("bots").requires(c->c.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .then(literal("spawn").then(argument("count",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,BotRules.MAX)).executes(x->{
+                var src=x.getSource();var s=session(src);
+                int n=s.bots.spawn(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"count"));
+                if(n==0){src.sendFailure(c("Нужно свободное место в лобби и матч ещё не должен быть начат"));return 0;}
+                reply(src,"Создано ботов: "+n+" • Всего: "+s.bots.size());return n;
+            })))
+            .then(literal("clear").executes(x->{var src=x.getSource();int n=session(src).bots.clear();reply(src,"Удалено ботов: "+n);return n;}))
+            .then(literal("status").executes(x->{var src=x.getSource();var s=session(src);reply(src,"Ботов: "+s.bots.size()+" / 16 • Участников: "+s.draft.members.size()+" / "+s.draft.rules.max());return 1;})));
         root.then(literal("bet").then(argument("sequence",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0))
             .then(argument("side",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,1))
             .then(argument("gold",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1)).executes(x->
@@ -580,25 +613,9 @@ public final class Core implements ModInitializer {
             p.sendSystemMessage(c((s.draft.phase==Phase.BAN?"Голос принят • ":"Выбран • ")+h.title));
             s.sync(p,false);return 1;
         })));
-        root.then(literal("slot").then(argument("index",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,8)).executes(x->{
-            var s=session(x.getSource());var p=x.getSource().getPlayerOrException();
-            if(Duo.stunned(s,p)||s.waves.fight.frozen(p)||s.draft.phase!=Phase.RUNNING||!s.draft.members.contains(p.getUUID())||p.containerMenu!=p.inventoryMenu||p.isSpectator()||!p.isAlive())return 0;
-            int index=9+com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"index");
-            var token=p.getInventory().getItem(index);if(Shop.key(token)>=0)return s.shop(p.getUUID()).cast(s,p,token,null);var ninja=s.ninja.get(p.getUUID());if(ninja!=null){
-                int k=Sasuke.binding(p.getInventory().getItem(index));
-                if(s.shop(p.getUUID()).reveal>0&&k==0&&(ninja instanceof Duo it&&it.eye||ninja instanceof Fighters f&&f.base==6))return 0;
-                return k<0?0:ninja.cast(s,p,k);
-            }
-            int i=Skills.resolve(p.getInventory().getItem(index),index-9,s.draft.picks.get(p.getUUID()).ordinal());
-            if(i<0){p.sendSystemMessage(c("В слоте нет умения"),true);return 0;}
-            int now=s.server.getTickCount();
-            var cd=s.ready.computeIfAbsent(p.getUUID(),k->new int[6]);
-            if(cd[i]>now)return 0;
-            if(!Skills.activate(p,i)){p.sendSystemMessage(c("Нет цели или эффект уже активен"),true);return 0;}
-            cd[i]=now+Relics.cd(p,Skills.cd[i]);
-            p.sendSystemMessage(c(Skills.names[i]),true);s.sync(p,false);
-            return 1;
-        })));
+        root.then(literal("slot").then(argument("index",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,8)).executes(x->
+            useSlot(session(x.getSource()),x.getSource().getPlayerOrException(),
+                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x,"index")))));
         var npc=literal("npc").requires(c->c.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
         for(int i=0;i<4;i++){
             final int role=i;
@@ -700,6 +717,9 @@ public final class Core implements ModInitializer {
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity,source,amount)->{
             if(entity instanceof ServerPlayer p){
                 var s=worlds.get(p.level().getServer());
+                if(s!=null&&p instanceof BotPlayer bot&&s.draft.members.contains(p.getUUID())){
+                    s.bots.defeated(bot);return false;
+                }
                 if(s!=null&&s.waves.duel(p)&&!s.waves.fight.lethal){
                     p.setHealth(p.getMaxHealth());p.clearFire();p.fallDistance=0;
                     s.waves.fight.finish(s,p.getUUID());
@@ -746,7 +766,7 @@ public final class Core implements ModInitializer {
             if(s.lobby!=null)s.lobby.go(p,s.server);
             s.sync(p,false);
         });
-        ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->{var s=worlds.get(server);if(s!=null){s.restore(handler.player);if(s.entry!=null)s.entry.go(handler.player,server);}
+        ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->{var s=worlds.get(server);if(s!=null){s.bots.sendProfiles(handler.player);s.restore(handler.player);if(s.entry!=null)s.entry.go(handler.player,server);}
             for(int i=0;i<=40;i++)Books.refresh(handler.player.getInventory().getItem(i));});
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{var s=worlds.get(server);if(s!=null)s.leave(handler.player,true);});
         CommandRegistrationCallback.EVENT.register((dispatcher,access,env)->commands(dispatcher));

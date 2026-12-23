@@ -89,7 +89,7 @@ final class Prizes {
     }
     void open(ServerPlayer p){
         var o=offers.get(p.getUUID());if(o==null)return;
-        if(ServerPlayNetworking.canSend(p,Panel.ID))ServerPlayNetworking.send(p,new Panel("reward;"+o.token+";"+String.join(";",Arrays.stream(o.items).mapToObj(Integer::toString).toList())));
+        if(!Bots.fake(p)&&ServerPlayNetworking.canSend(p,Panel.ID))ServerPlayNetworking.send(p,new Panel("reward;"+o.token+";"+String.join(";",Arrays.stream(o.items).mapToObj(Integer::toString).toList())));
     }
     void offer(ServerPlayer p){
         var old=offers.get(p.getUUID());
