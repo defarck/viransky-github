@@ -149,12 +149,15 @@ class Sasuke {
             else{
                 var target=burn;
                 if(--ends%4==0)w.sendParticles(ParticleTypes.SQUID_INK,target.getX(),target.getY()+1,target.getZ(),3,.2,.35,.2,.015);
-                if(ends%20==0){
-                    Shop.reflect(target,p,Math.min(1,target.getHealth()));target.setHealth(target.getHealth()-1);
-                    if(target.getHealth()<=0){
-                        if(target instanceof ServerPlayer q&&s.waves.duel(q)&&!s.waves.fight.lethal){
-                            q.setHealth(q.getMaxHealth());s.waves.fight.finish(s,q.getUUID());
-                        }else target.die(p.damageSources().indirectMagic(p,p));
+                if(ends%20==0&&!(target instanceof ServerPlayer q&&Core.revivalProtected(q))){
+                    float before=target.getHealth();
+                    target.setHealth(Math.max(0,before-Core.revivalDamage(p.damageSources().playerAttack(p),1)));
+                    float lost=Math.max(0,before-target.getHealth());
+                    if(target.getHealth()<=0&&target instanceof ServerPlayer q&&s.waves.duel(q)&&!s.waves.fight.lethal){
+                        s.waves.fight.recordDamage(q,p,lost);q.setHealth(q.getMaxHealth());s.waves.fight.finish(s,q.getUUID());
+                    }else{
+                        Shop.reflect(target,p,lost);
+                        if(target.getHealth()<=0)target.die(p.damageSources().indirectMagic(p,p));
                     }
                 }
                 if(ends==0)burn=null;

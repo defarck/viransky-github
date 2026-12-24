@@ -35,6 +35,10 @@ abstract class WaveLoot {
         if((Object)this instanceof Mob m&&m.entityTags().contains("arena.baby")&&arena.core.Core.guarded(m))return damage*.25f;
         return damage;
     }
+    @ModifyVariable(method="actuallyHurt",at=@At("HEAD"),argsOnly=true,ordinal=0)
+    private float arena$reviveDamage(float damage,ServerLevel w,DamageSource src,float original){
+        return arena.core.Core.revivalDamage(src,damage);
+    }
     @Inject(method="doPush",at=@At("HEAD"),cancellable=true)
     private void arena$phase(Entity other,CallbackInfo ci){
         if(arena.core.Core.phasing((LivingEntity)(Object)this)||arena.core.Core.phasing(other))ci.cancel();

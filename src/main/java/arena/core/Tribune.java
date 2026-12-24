@@ -36,8 +36,7 @@ final class Tribune {
         Duel d=s.waves.fight;
         UUID id=viewer.getUUID();
         var list=d.shown();
-        if(seq!=sequence||!d.eligible(s,id)||d.countdown(s)<=0||
-            list.size()!=2||side<0||side>=2||list.contains(id)&&!id.equals(list.get(side))||
+        if(seq!=sequence||!d.betting(s,id)||list.size()!=2||side<0||side>=2||
             !bets.place(s.funds,id,list.get(side),amount)){
             viewer.sendSystemMessage(c("Ставка недоступна • проверь золото, время и выбранную сторону"));
             return 0;
@@ -48,15 +47,31 @@ final class Tribune {
     }
 
     void settle(Session s,UUID winner){
-        if(winner!=null&&!bets.hasWinner(s.funds,winner))winner=null;
-        for(var entry:bets.settle(s.funds,winner).entrySet()){
+        var stakes=bets.snapshot();
+        var payouts=bets.settle(s.funds,winner);
+        for(var entry:payouts.entrySet()){
             var p=s.player(entry.getKey());
             if(p==null)continue;
-            int paid=entry.getValue();
-            p.sendSystemMessage(c(winner==null?"Ставка возвращена • +"+paid+" золота":
-                paid>0?"Ставка выиграла • +"+paid+" золота":"Ставка проиграла"));
+            int paid=entry.getValue(),stake=stakes.get(entry.getKey()).amount();
+            var target=s.player(stakes.get(entry.getKey()).target());
+            String side=target==null?"дуэлянт":target.getName().getString();
+            if(winner==null)p.sendSystemMessage(c("Ставка возвращена • +"+paid+" золота"));
+            else if(winner.equals(stakes.get(entry.getKey()).target())){
+                int profit=paid-stake;
+                s.say(p.getName().getString()+" → "+side+" • ставка "+stake+" золота • выплата "+paid+" золота • прибыль "+(profit>=0?"+":"")+profit+" золота");
+                if(!Bots.fake(p)&&ServerPlayNetworking.canSend(p,Panel.ID))
+                    ServerPlayNetworking.send(p,new Panel("betProfit;"+Math.max(0,profit)));
+            }else s.say(p.getName().getString()+" → "+side+" • ставка проиграла • −"+stake+" золота");
             s.sync(p,false);
         }
+    }
+
+    String bettors(Session s,UUID target){
+        var rows=new ArrayList<String>();
+        bets.snapshot().entrySet().stream().filter(e->e.getValue().target().equals(target))
+            .sorted(Comparator.comparingInt((Map.Entry<UUID,DuelBets.Bet> e)->e.getValue().amount()).reversed())
+            .forEach(e->{var p=s.player(e.getKey());if(p!=null)rows.add(p.getName().getString()+":"+e.getValue().amount());});
+        return String.join(",",rows);
     }
 
     void update(Session s,ServerPlayer viewer,boolean open){
@@ -83,12 +98,16 @@ final class Tribune {
                   .append(',').append(s.funds.total(id));
             }
             var bet=bets.get(viewer.getUUID());
+            boolean duelist=list.contains(viewer.getUUID());
             sb.append(';').append(bet==null?-1:list.indexOf(bet.target()))
               .append(';').append(bet==null?0:bet.amount())
-              .append(';').append(bets.pool(list.get(0)))
-              .append(';').append(bets.pool(list.get(1)))
-              .append(';').append(d.eligible(s,viewer.getUUID())?1:0)
-              .append(';').append(s.waves.round);
+              .append(';').append(duelist?0:bets.pool(list.get(0)))
+              .append(';').append(duelist?0:bets.pool(list.get(1)))
+              .append(';').append(d.betting(s,viewer.getUUID())?1:0)
+              .append(';').append(s.waves.round)
+              .append(';').append(duelist?"":bettors(s,list.get(0)))
+              .append(';').append(duelist?"":bettors(s,list.get(1)))
+              .append(';').append(d.active()&&d.prep==0?1:0);
         }
         ServerPlayNetworking.send(viewer,new Panel(sb.toString()));
         if(list.size()==2&&s.player(list.get(0))!=null&&s.player(list.get(1))!=null&&ServerPlayNetworking.canSend(viewer,DuelInventory.ID))

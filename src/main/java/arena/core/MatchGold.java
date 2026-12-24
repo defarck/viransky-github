@@ -10,7 +10,7 @@ final class MatchGold {
         earned.put(id,0L);
     }
     void reward(UUID id,int amount){
-        wallet.merge(id,amount,Integer::sum);
+        wallet.merge(id,Math.max(0,amount),(balance,credit)->(int)Math.clamp((long)balance+credit,0,Integer.MAX_VALUE));
         if(amount>0)earned.merge(id,(long)amount,Long::sum);
     }
     long total(UUID id){return earned.getOrDefault(id,0L);}

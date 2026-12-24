@@ -109,7 +109,6 @@ public final class Shop extends ShopRules {
         for(int i=0;i<77;i++)b.append(':').append(Math.max(0,i==8||i==9?until[i]-s.waves.round-(s.waves.fighting?1:0):i==19?nextMidas-s.waves.round:(until[i]-s.server.getTickCount()+19)/20));
         for(int n:count)b.append(':').append(n);for(int i:new int[]{52,53,55,64})b.append(':').append(stage[i]);return b.append(':').append(Math.round(magicBonus()*1000)).toString();
     }
-    double magicBonus(){return .06*count[18]+.08*count[25]+.04*count[37]+.06*count[43]+.18*units(53)+.08*count[54]+.12*count[56]+.04*count[69];}
     static String title(int k,int stage){
         if(levels[k]==null)return names[k];
         return names[k].substring(0,names[k].lastIndexOf(' '))+" "+new String[]{"I","II","III","IV"}[stage];
@@ -140,7 +139,7 @@ public final class Shop extends ShopRules {
     }
     static float summon(ServerPlayer p){var a=of(p);return a==null?1:1+(a.count[21]>0?.3f:0)+(float)(.35*a.best(55));}
     static void note(ServerPlayer p,String msg){p.sendSystemMessage(c(msg));}
-    static boolean active(int k){return cds[k]>0&&k!=60&&k!=65;}
+    static boolean active(int k){return k==0||cds[k]>0&&k!=60&&k!=65;}
     final Wards ward=new Wards();
     int findToken(ServerPlayer p,int k,List<Integer> skip){
         for(int j=0;j<=40;j++){
@@ -275,11 +274,13 @@ public final class Shop extends ShopRules {
         p.removeEffect(MobEffects.INVISIBILITY);uncloak(p);crit=false;
     }
     static InteractionResult use(ServerPlayer p,InteractionHand hand,Mob m){
-        var store=of(p);if(store!=null)store.cast(worlds.get(p.level().getServer()),p,p.getItemInHand(hand),m);
+        var store=of(p);if(store==null)return InteractionResult.PASS;
+        store.cast(worlds.get(p.level().getServer()),p,p.getItemInHand(hand),m);
         return InteractionResult.SUCCESS;
     }
     int cast(Session s,ServerPlayer p,ItemStack t,Mob target){
         int k=key(t),now=s.server.getTickCount();var uid=p.getUUID();
+        if(k==0&&(!s.waves.duel(p)||s.waves.fight.frozen(p))){note(p,"Пыль можно использовать после начала дуэли");return 0;}
         if(k<0||k==60||k==65||count[k]<=0||until[k]>now||!p.isAlive()||p.isSpectator()||Duo.stunned(s,p)||!Sasuke.combat(s,p))return 0;
         switch(k){
             case 0->{
@@ -289,6 +290,9 @@ public final class Shop extends ShopRules {
                     var b=s.shop(other);b.reveal=duration(q,300);b.expose(s,q);s.sync(q,false);
                 }
                 count[k]--;t.shrink(1);
+                p.getInventory().setChanged();p.inventoryMenu.broadcastFullState();
+                p.level().playSound(null,p.blockPosition(),net.minecraft.sounds.SoundEvents.FIREWORK_ROCKET_BLAST,net.minecraft.sounds.SoundSource.PLAYERS,1,1);
+                note(p,"Пыль активирована • Соперник раскрыт на 15 с");
             }
             case 14->{glove=!glove;Winter.audio(p,glove?"glove_on":"glove_off");apply(p);note(p,glove?"Перчатка включена":"Перчатка выключена");}
             case 17->{ward.ambush=false;if(reveal>0)return 0;Winter.audio(p,"invis");cloak=260;crit=true;p.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY,260,0,false,false));mod(p,Attributes.MOVEMENT_SPEED,FAST,.15);}
@@ -384,7 +388,7 @@ public final class Shop extends ShopRules {
         if(d.getEntity() instanceof ServerPlayer p&&victim!=p){
             var a=of(p);
             if(a!=null){
-                if(magic)amount*=1+a.magicBonus();
+                if(magic)amount=a.magicDamage(amount);
                 if(phys){
                     if(a.relic.splash)return amount;
                     if(victim instanceof Mob){
@@ -416,7 +420,7 @@ public final class Shop extends ShopRules {
     ServerPlayer runner;
     final Map<LivingEntity,int[]> buffs=new HashMap<>();
     public static boolean clock(LivingEntity e){return Wards.protectedByClock(e);}
-    public static float limit(ServerPlayer p,float hp){return Trio.limit(p,Wards.clampHealth(p,hp));}
+    public static float limit(ServerPlayer p,float hp){return Core.revivalProtected(p)?Math.max(hp,p.getHealth()):Trio.limit(p,Wards.clampHealth(p,hp));}
     float healing(ServerPlayer p){
         return extraRegen()+(Wards.muted(p)?0:(count[73]>0?1:0)+(count[74]>0?1:0))+(ward.rim.getOrDefault(p,0)>Wards.now(p)?1:0);
     }
@@ -482,15 +486,17 @@ public final class Shop extends ShopRules {
         return false;
     }
     public static void reflect(LivingEntity victim,Entity source,float lost){
+        if(lost>0&&victim instanceof ServerPlayer v){var session=worlds.get(v.level().getServer());if(session!=null)session.waves.fight.recordDamage(v,source,lost);}
         if(lost<=0||!(victim instanceof ServerPlayer p)||!(source instanceof LivingEntity attacker)||!attacker.isAlive())return;
         var a=of(p);if(a==null||a.thorns<=0)return;
         var s=worlds.get(p.level().getServer());if(!Sasuke.enemy(s,p,attacker))return;
-        float hp=attacker.getHealth()-lost*.45f;
-        if(attacker instanceof ServerPlayer sp)hp=limit(sp,hp);
-        if(hp<=0&&attacker instanceof ServerPlayer q&&s.waves.duel(q)&&!s.waves.fight.lethal){
+        if(attacker instanceof ServerPlayer q&&Core.revivalProtected(q))return;
+        float before=attacker.getHealth();
+        attacker.setHealth(Math.max(0,before-Core.revivalDamage(p.damageSources().thorns(p),lost*.45f)));
+        if(attacker instanceof ServerPlayer q)s.waves.fight.recordDamage(q,p,Math.max(0,before-attacker.getHealth()));
+        if(attacker.getHealth()<=0&&attacker instanceof ServerPlayer q&&s.waves.duel(q)&&!s.waves.fight.lethal){
             q.setHealth(q.getMaxHealth());s.waves.fight.finish(s,q.getUUID());return;
         }
-        attacker.setHealth(Math.max(0,hp));
-        if(hp<=0)attacker.die(p.damageSources().indirectMagic(p,p));
+        if(attacker.getHealth()<=0)attacker.die(p.damageSources().indirectMagic(p,p));
     }
 }

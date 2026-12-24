@@ -17,6 +17,10 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Blocks;
+import com.mojang.math.Transformation;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 
 final class Trio extends Sasuke {
@@ -24,7 +28,8 @@ final class Trio extends Sasuke {
     ServerPlayer player;
     final TrioInfo.Skill[] skills;
     static final Identifier LIFE=Identifier.parse("arenacore:souls"),FAST=Identifier.parse("arenacore:sweets");
-    int souls,hidden,haste,linkEnd,nextMind,fear,chaos,flight;
+    int souls,hidden,haste,linkEnd,nextMind,fear,chaos,flight,escapeUntil;
+    Display.BlockDisplay thread;
     LivingEntity linked,scared;
     Mob puppet;
     ServerPlayer confused;
@@ -32,10 +37,10 @@ final class Trio extends Sasuke {
     final List<Integer> boosts=new ArrayList<>();
     record Trap(Vec3 at,int id){}
     final List<Trap> boxes=new ArrayList<>();
-    void placeTrap(){
+    boolean placeTrap(){
         var at=player.position();
         var marker=EntityTypes.ITEM_DISPLAY.create(player.level(),EntitySpawnReason.COMMAND);
-        if(marker==null)return;
+        if(marker==null)return false;
         marker.getSlot(0).set(Pain.model("trick_box"));
         marker.setNoGravity(true);
         // Only the owner receives this client-side display.
@@ -43,7 +48,7 @@ final class Trio extends Sasuke {
             at.x,at.y+.24,at.z,0,0,marker.getType(),0,Vec3.ZERO,0));
         var values=marker.getEntityData().getNonDefaultValues();
         if(values!=null)player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket(marker.getId(),values));
-        boxes.add(new Trap(at,marker.getId()));
+        boxes.add(new Trap(at,marker.getId()));return true;
     }
     void erase(Trap trap){
         player.connection.send(new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(trap.id));
@@ -59,7 +64,8 @@ final class Trio extends Sasuke {
         return s!=null&&s.ninja.get(p.getUUID()) instanceof Trio t?t:null;
     }
     int now(){return player.level().getServer().getTickCount();}
-    @Override int visual(){return hidden>now()?32:0;}
+    boolean revealed(){var shop=Shop.of(player);return shop!=null&&shop.reveal>0;}
+    @Override int visual(){return hidden>now()&&!revealed()?32:0;}
     @Override int cd(int k,int tick){return k>=skills.length?0:Math.max(0,(until[k]-tick+19)/20);}
     static ItemStack icon(TrioInfo.Skill skill,int k){
         var t=new ItemStack(Items.PAPER);
@@ -98,8 +104,11 @@ final class Trio extends Sasuke {
         if(on)a.addTransientModifier(new AttributeModifier(FAST,1,AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
     }
     void hide(int ticks){
-        hidden=now()+ticks;player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY,ticks,0,false,false));
-        for(var m:player.level().getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(60),m->m.getTarget()==player))m.setTarget(null);
+        hidden=now()+ticks;
+        var s=worlds.get(player.level().getServer());
+        // Spirit is visually hidden in the wave, but vanilla mob AI must retain full visibility.
+        if(!revealed()&&(hero!=Hero.SPIRIT||s==null||s.waves.duel(player)))player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY,ticks,0,false,false));
+        if(hero!=Hero.SPIRIT&&!revealed())for(var m:player.level().getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(60),m->m.getTarget()==player))m.setTarget(null);
     }
     void explode(Session s,Vec3 at,int base){
         var w=player.level();
@@ -112,8 +121,8 @@ final class Trio extends Sasuke {
         var t=of(p);if(t==null||t.hero!=Hero.JESTER)return hp;
         if(t.hidden>t.now()&&hp<p.getHealth())return p.getHealth();
         var s=worlds.get(p.level().getServer());
-        if(hp<=0&&p.isAlive()&&t.cd(3,t.now())==0&&combat(s,p)){
-            t.until[3]=t.now()+Relics.cd(p,130);t.hide(60);
+        if(hp<=0&&p.isAlive()&&t.escapeUntil<=t.now()&&combat(s,p)){
+            t.escapeUntil=t.now()+Relics.cd(p,130);t.hide(60);
             t.pending=true;return 1;
         }
         return hp;
@@ -151,10 +160,10 @@ final class Trio extends Sasuke {
         }else scared=null;
     }
     void candy(){
-        int i=player.getRandom().nextInt(4);
+        int i=player.getRandom().nextInt(5);
         player.level().sendParticles(ParticleTypes.HAPPY_VILLAGER,player.getX(),player.getY()+1,player.getZ(),15,.3,.35,.3,.05);
-        if(i==3){haste=now()+600;player.sendSystemMessage(c("Меч • двойная скорость атак на 30 с"),true);}
-        else player.addEffect(new MobEffectInstance(i==0?MobEffects.STRENGTH:i==1?MobEffects.SPEED:MobEffects.JUMP_BOOST,60,1));
+        if(i==4){haste=now()+600;player.sendSystemMessage(c("Меч • двойная скорость атак на 30 с"),true);}
+        else player.addEffect(new MobEffectInstance(i==0?MobEffects.STRENGTH:i==1?MobEffects.SPEED:i==2?MobEffects.JUMP_BOOST:MobEffects.REGENERATION,60,1));
     }
     @Override int cast(Session s,ServerPlayer p,int k){
         if(k<0||k>=skills.length||skills[k].cd()<0||cd(k,now())>0||!combat(s,p)||Duo.stunned(s,p))return 0;
@@ -174,14 +183,17 @@ final class Trio extends Sasuke {
             if(k==1||k==2){
                 if(souls<5){p.sendSystemMessage(c("Нужно 5 душ"),true);return 0;}
                 if(k==1){boosts.add(now()+600);maxHp();p.setHealth(p.getHealth()+5);}
-                else if(!spawn(2,p.position()))return 0;
+                else {
+                    if(!spawn(2,p.position()))return 0;
+                    if(!spawn(2,p.position().add(1.25,0,0))){pets.removeLast().mob.discard();return 0;}
+                }
                 count(-5);
             }else if(k==3){
                 if(!s.waves.duel(p))return 0;
                 orb=p.getEyePosition();flight=160;
             }else{hide(300);p.addEffect(new MobEffectInstance(MobEffects.SPEED,300,0,false,false));}
         }else if(k==0){if(!spawn(3,p.position()))return 0;}
-        else if(k==1)candy();else placeTrap();
+        else if(k==1)candy();else if(!placeTrap())return 0;
         until[k]=now()+Relics.cd(p,skills[k].cd());s.sync(p,false);return 1;
     }
     boolean spawn(int kind,Vec3 at){
@@ -272,15 +284,28 @@ final class Trio extends Sasuke {
     void release(){
         if(puppet!=null){puppet.removeTag("arena.puppet");puppet.setTarget(null);puppet=null;}
     }
-    void strings(Session s){
-        var w=player.level();
-        if(linked!=null&&(linkEnd<=now()||!enemy(s,player,linked)))linked=null;
-        if(linked!=null&&now()%3==0){
-            var origin=player.getEyePosition();var delta=linked.getEyePosition().subtract(origin);
-            for(int i=1;i<14;i++){
-                var pt=origin.add(delta.scale(i/14.));w.sendParticles(ParticleTypes.CRIT,pt.x,pt.y,pt.z,1,0,0,0,0);
-            }
+    void removeThread(){if(thread!=null){thread.discard();thread=null;}}
+    void drawThread(){
+        if(linked==null){removeThread();return;}
+        var origin=player.getEyePosition().add(0,-.4,0);
+        var delta=linked.getEyePosition().add(0,-.25,0).subtract(origin);
+        float length=(float)delta.length();if(length<.001f){removeThread();return;}
+        if(thread==null||!thread.isAlive()){
+            thread=EntityTypes.BLOCK_DISPLAY.create(player.level(),EntitySpawnReason.COMMAND);
+            if(thread==null)return;
+            thread.setNoGravity(true);thread.addTag("arena.construct");
+            thread.setPos(origin);
+            if(!player.level().addFreshEntity(thread)){thread=null;return;}
         }
+        ((arena.core.mixin.BlockDisplayAccess)thread).arenaBlockState((linked instanceof ServerPlayer?Blocks.WOOL.white():Blocks.WOOL.red()).defaultBlockState());
+        var rotation=new Quaternionf().rotationTo(0,0,1,(float)(delta.x/length),(float)(delta.y/length),(float)(delta.z/length));
+        var model=new Matrix4f().rotation(rotation).scale(.045f,.045f,length).translate(-.5f,-.5f,0f);
+        thread.setPos(origin);
+        ((arena.core.mixin.DisplayAccess)thread).arenaTransformation(new Transformation(model));
+    }
+    void strings(Session s){
+        if(linked!=null&&(linkEnd<=now()||!enemy(s,player,linked)))linked=null;
+        drawThread();
         control(s);
         if(puppet!=null&&!puppet.isAlive()){release();nextMind=now()+200;}
         if(puppet==null&&now()>=nextMind&&now()%5==0){
@@ -346,7 +371,7 @@ final class Trio extends Sasuke {
     void clearFight(){
         if(hidden>0&&hidden>now()){player.removeEffect(MobEffects.INVISIBILITY);hidden=0;}
         hidden=0;if(haste>0){fast(false);haste=0;}
-        pending=false;linked=scared=null;orb=null;confused=null;release();
+        pending=false;linked=scared=null;orb=null;confused=null;release();removeThread();
         boxes.forEach(this::erase);boxes.clear();hits.clear();inside.clear();
         pets.forEach(p->p.mob.discard());pets.clear();arrows.keySet().forEach(Entity::discard);arrows.clear();
     }

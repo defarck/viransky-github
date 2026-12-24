@@ -15,13 +15,15 @@ final class TribuneView extends Screen {
     static KeyMapping key;
     static String[] data=new String[0];
     static DuelInventory inventory;
+    static long profitAt;
+    static int profitGold;
     static final int W=324,H=234,BLUE_BUTTON=0xff215e9d;
     static final int[] steps={50,100,500,1000};
     int amount,selected=-1,viewSide=0;
 
     TribuneView(){
         super(Component.literal("Ставки"));
-        if(active()&&locked()>=0){selected=locked();viewSide=selected;}
+        if(active()&&locked()>=0){selected=locked();viewSide=value(2)>=0?1-value(2):selected;}
     }
     @Override public boolean isPauseScreen(){return false;}
     static boolean active(){return data.length>=15;}
@@ -32,19 +34,21 @@ final class TribuneView extends Screen {
     static long pool(int i){
         try{return Long.parseLong(data[11+i]);}catch(Exception e){return 0;}
     }
+    static String multiplier(int side){return pool(side)>0?String.format(java.util.Locale.ROOT,"×%.2f",(double)(pool(0)+pool(1))/pool(side)):"—";}
     static int locked(){return value(2)>=0?value(2):value(10)>0?value(9):-1;}
     int available(){return Math.max(0,value(6));}
-    boolean canSend(){return active()&&value(5)>0&&value(13)==1;}
-    float scale(){return Math.min(1f,Math.min((width-8f)/W,(height-8f)/H));}
+    boolean canSend(){return active()&&value(2)<0&&value(5)>0&&value(13)==1;}
+    float scale(){return Math.min(width*.94f/W,height*.94f/H);}
     float ox(){return (width-W*scale())/2;}
     float oy(){return (height-H*scale())/2;}
 
     static void receive(String raw){
-        int prev=value(3);data=raw.split(";");
+        int prev=value(3);data=raw.split(";",-1);
+        if(!active())inventory=null;
         if(data.length>1&&"1".equals(data[1]))ArenaUI.mc().gui.setScreen(new TribuneView());
         else if(!active()&&ArenaUI.mc().gui.screen() instanceof TribuneView){inventory=null;ArenaUI.mc().gui.setScreen(null);}
         else if(prev!=value(3)&&ArenaUI.mc().gui.screen() instanceof TribuneView view){
-            view.amount=0;view.selected=locked();view.viewSide=Math.max(0,view.selected);
+            view.amount=0;view.selected=locked();view.viewSide=value(2)>=0?1-value(2):Math.max(0,view.selected);
         }
     }
     static String clock(){
@@ -81,8 +85,9 @@ final class TribuneView extends Screen {
         center(g,ArenaUI.fit(info[1],54),x+30,94,GOLD);
         center(g,"HP "+info[2]+"/"+info[3],x+30,106,GREEN);
         center(g,"П "+info[6]+" / ПР "+info[7],x+30,118,WHITE);
-        center(g,ArenaUI.fit("Банк "+pool(i),55),x+30,132,GOLD);
-        String t=picked?"Выбрано":locked()>=0?"Осмотр":"Выбрать";
+        center(g,value(2)>=0?"—":ArenaUI.fit("Банк "+pool(i),55),x+30,130,GOLD);
+        if(value(2)<0&&pool(i)>0)center(g,fit(multiplier(i),55),x+30,139,GOLD);
+        String t=value(2)>=0?"Осмотр":picked?"Выбрано":locked()>=0?"Осмотр":"Выбрать";
         button(g,t,x+4,148,52,16,true,mx,my,picked?0xff9b690d:0xffd17a19);
         if(viewing==i)g.fill(x+4,166,x+56,167,0xff78b7ff);
     }
@@ -121,7 +126,7 @@ final class TribuneView extends Screen {
         }
         // The last row is the hotbar; all 45 slots are copies, never a container menu.
         frame(g,69,173,186,36,0xd76e481a,0xffc08234);
-        center(g,canSend()?"Ваша ставка: "+value(10)+"   +"+amount:"Ставки закрыты • "+value(10),162,177,canSend()?WHITE:GOLD);
+        center(g,value(2)>=0?"Автоставка: "+value(10):canSend()?"Ваша ставка: "+value(10)+"   +"+amount:"Ставки закрыты • "+value(10),162,177,GOLD);
         for(int i=0;i<4;i++)button(g,"+"+steps[i],73+i*34,189,31,16,canSend(),x,y,BLUE_BUTTON);
         button(g,available()+"",212,189,39,16,canSend(),x,y,BLUE_BUTTON);
         frame(g,69,211,186,20,0xb5353537,0xff64676a);
@@ -141,13 +146,66 @@ final class TribuneView extends Screen {
         if(!hovered.isEmpty())g.setTooltipForNextFrame(mc().font,hovered,mx,my);
     }
 
+    static void profit(String raw){
+        try{profitGold=Integer.parseInt(raw.substring("betProfit;".length()));profitAt=System.nanoTime();}
+        catch(NumberFormatException ignored){}
+    }
+    static void clear(){
+        data=new String[0];inventory=null;profitAt=0;
+    }
+    static void hud(GuiGraphicsExtractor g){
+        if(mc().player==null||!ArenaUI.roster())return;
+        if(profitAt!=0){
+            double t=(System.nanoTime()-profitAt)/1_000_000_000.0;
+            if(t<3.5){
+                float scale=(float)Math.min(1.25,Math.max(.8,g.guiWidth()/360.0));
+                var pose=g.pose();pose.pushMatrix();pose.translate(g.guiWidth()/2f,g.guiHeight()*.72f-(float)Math.min(t,1)*18);
+                pose.scale(scale,scale);
+                int alpha=(int)(255*Math.clamp((3.5-t)*2,0,1));
+                center(g,"Прибыль ставки +"+profitGold,0,0,(alpha<<24)|(GOLD&0xFFFFFF));
+                pose.popMatrix();
+            }else profitAt=0;
+        }
+        if(!active()||mc().gui.screen() instanceof TribuneView)return;
+        float scale=Math.min(1f,(g.guiWidth()-8f)/384);
+        var pose=g.pose();pose.pushMatrix();pose.translate(g.guiWidth()/2f,44);pose.scale(scale,scale);
+        center(g,"Дуэль",0,0,WHITE);
+        center(g,(value(17)==1?"Бой • ":"До боя • ")+clock(),0,11,WHITE);
+        String label=(value(2)>=0?"Осмотр":"Ставки")+" ["+(key==null?"U":key.getTranslatedKeyMessage().getString())+"]";
+        button(g,label,-48,24,96,16,true,-999,-999,BLUE_BUTTON);
+        for(int side=0;side<2;side++){
+            String[] info=card(side);
+            int x=side==0?-118:58;
+            frame(g,x,0,60,42,0x9b20232a,0x95697481);
+            var pi=mc().player.connection.getPlayerInfo(info[0]);
+            if(pi!=null)PlayerFaceExtractor.extractRenderState(g,pi.getSkin(),x+22,3,16);
+            center(g,fit(info[0],56),x+30,21,WHITE);
+            double hp=Double.parseDouble(info[2]),max=Double.parseDouble(info[3]);
+            meter(g,x+3,31,54,9,hp/Math.max(1,max),0xff24c85b);
+            center(g,fit(info[2]+"/"+info[3],52),x+30,31,WHITE);
+            if(value(2)>=0)continue;
+            center(g,multiplier(side),x+30,43,GOLD);
+            if(data.length<=15+side||data[15+side].isEmpty())continue;
+            int row=0;
+            for(String entry:data[15+side].split(",")){
+                int colon=entry.lastIndexOf(':');if(colon<0)continue;
+                String name=entry.substring(0,colon),stake=entry.substring(colon+1);
+                int y=54+row++*11,left=side==0?-185:64,right=side==0?-64:185;
+                int stakeWidth=mc().font.width(stake);
+                txt(g,fit(name,right-left-stakeWidth-5),left,y,WHITE);
+                txt(g,stake,right-stakeWidth,y,GOLD);
+            }
+        }
+        pose.popMatrix();
+    }
+
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean dbl){
         if(!active()||e.button()!=0)return false;
         double x=(e.x()-ox())/scale(),y=(e.y()-oy())/scale();
         int side=x>=4&&x<64&&y>=42&&y<169?0:x>=260&&x<320&&y>=42&&y<169?1:-1;
         if(side>=0){
             viewSide=side;
-            if(y>=148&&y<164&&(locked()<0||locked()==side))selected=side;
+            if(y>=148&&y<164&&canSend()&&(locked()<0||locked()==side))selected=side;
             return true;
         }
         if(!canSend())return false;

@@ -13,6 +13,7 @@ class DuelTest {
         }
     }
     if(DuelPlan.seconds(3)!=60||DuelPlan.seconds(19)!=100||DuelPlan.seconds(51)!=180)throw new AssertionError();
+    if(DuelPlan.loser(20,19,true)!=1||DuelPlan.loser(19,20,false)!=0||DuelPlan.loser(20,20,false)!=0||DuelPlan.loser(20,20,true)!=1)throw new AssertionError("duel damage tiebreak");
     System.out.println("PASS: duel schedule, boss exclusions and duration, 10000 plans x 120 waves");
  }
 }

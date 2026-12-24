@@ -108,14 +108,18 @@ public final class Fighters extends Sasuke {
         until[k]=now+Relics.cd(p,cdSec[j]);s.sync(p,false);return 1;
     }
     void bite(Session s,ServerPlayer p,LivingEntity q){
-        if(Wards.frozen(q)||Wards.protectedByClock(q)){release();return;}float n=Math.min(1,q.getHealth());
+        if(Wards.frozen(q)||Wards.protectedByClock(q)){release();return;}
+        if(q instanceof ServerPlayer target&&Core.revivalProtected(target))return;
+        float before=q.getHealth();
+        q.setHealth(Math.max(0,before-Core.revivalDamage(p.damageSources().playerAttack(p),1)));
+        float n=Math.max(0,before-q.getHealth());
         p.level().sendParticles(ParticleTypes.CRIT,q.getX(),q.getY()+.8,q.getZ(),14,.22,.25,.22,.05);
         p.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
         p.setHealth(Math.min(p.getMaxHealth(),p.getHealth()+.75f*n));
-        if(q.getHealth()<=1&&q instanceof ServerPlayer u&&s.waves.duel(u)&&!s.waves.fight.lethal&&Shop.limit(u,0)<=0){
-            release();u.setHealth(u.getMaxHealth());s.waves.fight.finish(s,u.getUUID());return;
+        if(q.getHealth()<=0&&q instanceof ServerPlayer u&&s.waves.duel(u)&&!s.waves.fight.lethal){
+            s.waves.fight.recordDamage(u,p,n);release();u.setHealth(u.getMaxHealth());s.waves.fight.finish(s,u.getUUID());return;
         }
-        Shop.reflect(q,p,n);q.setHealth(q.getHealth()-n);
+        Shop.reflect(q,p,n);
         if(q.getHealth()<=0){release();q.die(p.damageSources().indirectMagic(p,p));}
     }
     void chain(Session s,ServerPlayer p){

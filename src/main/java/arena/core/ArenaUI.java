@@ -22,8 +22,9 @@ import static arena.core.Draft.Hero;
 
 public class ArenaUI implements ClientModInitializer{
     static final KeyMapping[] keys=new KeyMapping[9];
-    static final int GOLD=0xffffc15b,WHITE=0xfff3f7fa,BLUE=0xff64cfff,DARK=0xe5111927,GREEN=0xff6af0af;
+    static final int GOLD=0xffffd34f,WHITE=0xfff3f7fa,BLUE=0xff64cfff,DARK=0xe5111927,GREEN=0xff6af0af;
     static String[] state={};
+    static boolean checkedKeys;
 
     static Minecraft mc(){return Minecraft.getInstance();}
     static int n(int i){return Integer.parseInt(state[i]);}
@@ -69,10 +70,11 @@ public class ArenaUI implements ClientModInitializer{
         var category=KeyMapping.Category.register(Identifier.fromNamespaceAndPath("arenacore","arena"));
         int[] defaults={82,71,86,67,66,78,75,74,72};
         for(int i=0;i<9;i++)keys[i]=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.arenacore.slot"+i,defaults[i],category));
-        TribuneView.key=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.arenacore.tribune",74,category));
+        TribuneView.key=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.arenacore.tribune",85,category));
         ClientPlayNetworking.registerGlobalReceiver(DuelInventory.ID,(packet,context)->TribuneView.inventory=packet);
         ClientPlayNetworking.registerGlobalReceiver(Panel.ID,(packet,context)->{
             if(packet.data().startsWith("chaos;")){Chaos.action(Integer.parseInt(packet.data().substring(6)));return;}
+            if(packet.data().startsWith("betProfit;")){TribuneView.profit(packet.data());return;}
             if(packet.data().startsWith("fans;")){TribuneView.receive(packet.data());return;}
             if(packet.data().isEmpty())TribuneView.receive("fans;0");
             if(packet.data().startsWith("reward;")){if(mc().player!=null)mc().gui.setScreen(new RewardScreen(packet.data().split(";")));return;}
@@ -87,9 +89,15 @@ public class ArenaUI implements ClientModInitializer{
             if(draft()&&(Boolean.parseBoolean(state[9])||!old.equals(state[0])))mc().gui.setScreen(new Cards());
             else if(!draft()&&mc().gui.screen() instanceof Cards)mc().gui.setScreen(null);
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{state=new String[0];TribuneView.data=new String[0];TribuneView.inventory=null;});
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{state=new String[0];TribuneView.clear();});
         ClientTickEvents.END_CLIENT_TICK.register(client->{
-            Chaos.tick();while(TribuneView.key.consumeClick())if(client.player!=null&&client.gui.screen()==null&&roster())client.gui.setScreen(new TribuneView());
+            if(!checkedKeys){
+                checkedKeys=true;
+                if(keys[7].isDefault()&&TribuneView.key.same(keys[7])){
+                    TribuneView.key.setKey(TribuneView.key.getDefaultKey());KeyMapping.resetMapping();
+                }
+            }
+            Chaos.tick();while(TribuneView.key.consumeClick())if(client.player!=null&&client.gui.screen()==null&&roster()&&TribuneView.active())client.gui.setScreen(new TribuneView());
             for(int i=0;i<9;i++)while(keys[i].consumeClick()){
                 if(client.player!=null&&client.gui.screen()==null&&state.length>0&&state[0].equals("RUNNING"))
                     client.player.connection.sendCommand("csc slot "+i);
@@ -123,7 +131,7 @@ public class ArenaUI implements ClientModInitializer{
         HudElementRegistry.replaceElement(PLAYER_LIST,original->(g,dt)->{
             if(!roster())original.extractRenderState(g,dt);
         });
-        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("arenacore","hud"),(g,dt)->{hud(g);table(g);});
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("arenacore","hud"),(g,dt)->{hud(g);TribuneView.hud(g);table(g);});
     }
     public static boolean participant(String name){
         if(!roster())return false;

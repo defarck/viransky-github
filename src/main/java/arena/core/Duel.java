@@ -12,6 +12,7 @@ final class Duel {
     final Map<String,Point> points=new TreeMap<>();
     final Map<UUID,Point> pair=new LinkedHashMap<>();
     final List<UUID> upcoming=new ArrayList<>();
+    final Map<UUID,Double> damage=new HashMap<>();
     int prep,time,limit,arena;
     boolean lethal;
     ItemEntity gold;
@@ -26,7 +27,17 @@ final class Duel {
     }
 
     int countdown(Session s){
-        return active()?prep:upcoming.isEmpty()?0:DuelPlan.untilFight(s.waves.left);
+        return active()?prep>0?prep:Math.max(0,time):upcoming.isEmpty()?0:DuelPlan.untilFight(s.waves.left);
+    }
+
+    boolean betting(Session s,UUID id){return !shown().contains(id)&&eligible(s,id)&&countdown(s)>0;}
+
+    void recordDamage(ServerPlayer victim,net.minecraft.world.entity.Entity source,float lost){
+        UUID target=victim.getUUID();
+        if(prep>0||!pair.containsKey(target)||source==null||!(lost>0)||!Float.isFinite(lost))return;
+        for(UUID id:pair.keySet())if(!id.equals(target)&&(id.equals(source.getUUID())||source.entityTags().contains("owner."+id))){
+            damage.merge(id,(double)lost,Double::sum);return;
+        }
     }
 
     boolean eligible(Session s,UUID id){
@@ -89,7 +100,7 @@ final class Duel {
         if(upcoming.size()!=2)return;
         players=new ArrayList<>(upcoming);
         if(!options.contains(arena)){Collections.shuffle(options);arena=options.get(0);}
-        fans.automatic(s,players);
+        damage.clear();
         center=points.get(arena+".center");
         pair.put(players.get(0),points.get(arena+".a"));
         pair.put(players.get(1),points.get(arena+".b"));
@@ -106,7 +117,7 @@ final class Duel {
 
     void reset(){
         if(gold!=null)gold.discard();
-        gold=null;pair.clear();upcoming.clear();prep=time=0;
+        gold=null;pair.clear();upcoming.clear();damage.clear();prep=time=0;
     }
 
     void finish(Session s,UUID loser){finish(s,loser,false);}
@@ -115,14 +126,13 @@ final class Duel {
         UUID winner=cancelled||loser==null||ids.size()!=2||!ids.contains(loser)?null:
             ids.get(0).equals(loser)?ids.get(1):ids.get(0);
         fans.settle(s,winner);
-        fans.record(ids,loser);
-        Relics.transfer(s,loser,ids);
+        if(!cancelled){fans.record(ids,loser);Relics.transfer(s,loser,ids);}
         reset();
         fans.broadcast(s);
-        if(loser==null)s.say("Дуэль • ничья по времени");
+        if(cancelled||loser==null)s.say("Дуэль отменена • ставки возвращены");
         for(var id:ids){
             var p=s.player(id);
-            if(id.equals(loser)){
+            if(id.equals(loser)&&!cancelled){
                 if(lethal){
                     int lives=s.lives.compute(id,(k,v)->Math.max(0,(v==null?0:v)-1));
                     if(p!=null)p.sendSystemMessage(c("Дуэль проиграна • −1 жизнь • Осталось "+lives));
@@ -130,10 +140,10 @@ final class Duel {
                 }else if(p!=null){
                     p.sendSystemMessage(c("Дуэль проиграна • Жизнь сохранена"));
                 }
-            }else if(loser!=null&&p!=null)s.say("Победа в дуэли • "+p.getName().getString());
+            }else if(!cancelled&&loser!=null&&p!=null)s.say("Победа в дуэли • "+p.getName().getString());
             if(p==null||!p.isAlive())continue;
             Gear.recover(p);s.lobby.go(p,s.server);
-            if((!id.equals(loser)||!lethal)&&PrizePlan.due(s.waves.round))s.prizes.offer(p);
+            if((cancelled||!id.equals(loser)||!lethal)&&PrizePlan.due(s.waves.round))s.prizes.offer(p);
         }
     }
 
@@ -170,7 +180,13 @@ final class Duel {
                 s.say(p.getName().getString()+" подобрал самородок • +"+HeroRules.coin(s.waves.round)+" золота");s.sync(p,false);break;
             }
         }
-        if(--time<=0)finish(s,null);
+        if(--time<=0){
+            var ids=List.copyOf(pair.keySet());
+            double a=damage.getOrDefault(ids.get(0),0.0),b=damage.getOrDefault(ids.get(1),0.0);
+            boolean tie=a==b;
+            s.say(tie?"Дуэль • равный урон, случайный исход":"Дуэль • время вышло, победитель по нанесённому урону");
+            finish(s,ids.get(DuelPlan.loser(a,b,tie&&new Random().nextBoolean())));
+        }
         else if(s.server.getTickCount()%20==0)fans.broadcast(s);
     }
 }

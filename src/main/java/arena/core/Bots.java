@@ -76,6 +76,7 @@ final class Bots {
         if(!active.containsKey(id))return;
         if(s.draft.phase!=Draft.Phase.RUNNING||!s.draft.members.contains(id)){remove(p);return;}
         boolean duel=s.waves.duel(p);
+        if(!duel&&s.waves.revive(s,p))return;
         if(!duel&&!s.waves.mobs.containsKey(id)){p.setHealth(p.getMaxHealth());return;}
         if(!duel||s.waves.fight.lethal){
             var store=s.stores.get(id);if(store!=null)store.endSupport();

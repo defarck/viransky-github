@@ -9,7 +9,7 @@ import static arena.core.Core.*;
 
 final class Waves {
     final Map<UUID,List<Mob>> mobs=new HashMap<>();
-    final Map<UUID,Integer> returns=new HashMap<>();
+    final Map<UUID,Integer> returns=new HashMap<>(),revivals=new HashMap<>();
     int round=1,left,elapsed;
     boolean fighting;
     final Duel fight=new Duel();
@@ -32,9 +32,31 @@ final class Waves {
         }
     }
     void clear(UUID id){
-        returns.remove(id);
+        returns.remove(id);revivals.remove(id);
         var list=mobs.remove(id);
         if(list!=null)for(var m:list){removeStone(m);if(m.isAlive())m.discard();}
+    }
+    boolean boosted(ServerPlayer p){return WaveRevival.active(revivals.get(p.getUUID()),p.level().getServer().getTickCount());}
+    boolean revive(Session s,ServerPlayer p){
+        UUID id=p.getUUID();
+        if(!fighting||!mobs.containsKey(id)||returns.containsKey(id)||!WaveRevival.allowed(s.lives.getOrDefault(id,0),left))return false;
+        var spot=s.arenas.get(s.assigned.get(id));
+        if(spot==null||!spot.go(p,s.server))return false;
+        int lives=s.lives.compute(id,(k,v)->v-1);
+        var store=s.stores.get(id);
+        if(store!=null){
+            store.endSupport();store.relic.clear();store.ward.clear(p);
+            Arrays.fill(store.until,10,77,0);store.nextMidas=0;
+        }
+        var hero=s.ninja.get(id);
+        if(hero!=null){hero.clear();Arrays.fill(hero.until,0);if(hero instanceof Trio t)t.escapeUntil=0;}
+        s.ready.remove(id);
+        p.stopUsingItem();p.stopRiding();p.removeAllEffects();p.clearFire();p.fallDistance=0;
+        p.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);p.setHealth(p.getMaxHealth());
+        revivals.put(id,s.server.getTickCount()+WaveRevival.TICKS);
+        p.sendSystemMessage(c("−1 жизнь • Осталось "+lives+". Возрождение на арене: способности готовы, 5 с двойного урона и неуязвимости!"));
+        s.sync(p,false);
+        return true;
     }
     void defeat(Session s,UUID id){
         if(fight.pair.containsKey(id)){fight.finish(s,id);return;}
@@ -173,7 +195,7 @@ final class Waves {
                     if(s.ninja.get(id) instanceof Trio t){
                         for(var pet:t.pets)if(pet.mob().isAlive()&&m.distanceToSqr(pet.mob())<m.distanceToSqr(target)&&m.hasLineOfSight(pet.mob()))target=pet.mob();
                         if(t.puppet!=null&&t.puppet.isAlive()&&m.distanceToSqr(t.puppet)<m.distanceToSqr(target))target=t.puppet;
-                        if(target==p&&t.visual()!=0){target=null;m.getNavigation().stop();}
+                        if(target==p&&t.hero!=Draft.Hero.SPIRIT&&t.visual()!=0){target=null;m.getNavigation().stop();}
                     }
                     if(s.ninja.get(id) instanceof Pain pain&&pain.helper!=null&&pain.helper.isAlive()
                         &&pain.attached==null&&m.distanceToSqr(pain.helper)<m.distanceToSqr(p)&&m.hasLineOfSight(pain.helper))target=pain.helper;
@@ -199,8 +221,7 @@ final class Waves {
             }else{
                 if(Overtime.expired(left)){
                     p.sendSystemMessage(c("Время вышло • Волна не зачищена"));
-                    p.kill(p.level());
-                    if(!p.isAlive())defeat(s,id);
+                    defeat(s,id);Gear.recover(p);s.lobby.go(p,s.server);
                 }else if(left==0){
                     p.sendSystemMessage(c("Ярость • 30 секунд до поражения!"));
                     s.sync(p,false);

@@ -30,6 +30,13 @@ class DuelBetsTest {
         check(payouts.get(x)==2&&payouts.get(y)==3&&payouts.get(z)==0);
         check(bets.place(gold,x,a,100));
         check(bets.settle(gold,a).get(x)==100); // no external money is created
+        int before=gold.wallet.get(x);
+        check(bets.place(gold,x,b,100));
+        check(bets.settle(gold,a).get(x)==0&&gold.wallet.get(x)==before-100); // all losing stakes burn when no one backed the winner
+        gold.wallet.put(z,0);
+        check(bets.automatic(gold,z,15)==0&&gold.wallet.get(z)==0&&bets.get(z)==null);
+        gold.wallet.put(z,-10);
+        check(bets.automatic(gold,z,15)==0&&gold.wallet.get(z)==-10&&bets.get(z)==null);
         gold.wallet.put(z,10);
         check(bets.automatic(gold,z,15)==10&&gold.wallet.get(z)==0);
         check(bets.automatic(gold,z,15)==0);
@@ -41,6 +48,6 @@ class DuelBetsTest {
         for(var id:List.of(x,y))gold.wallet.put(id,Integer.MAX_VALUE);
         check(bets.place(gold,x,a,Integer.MAX_VALUE)&&bets.place(gold,y,b,Integer.MAX_VALUE));
         check(bets.settle(gold,a).get(x)==Integer.MAX_VALUE);
-        System.out.println("PASS: automatic stakes, locked side, full bank, exact rounding, refunds, wallet limits and no double settlement");
+        System.out.println("PASS: automatic stakes, locked side, full bank, exact rounding, refunds, wallet limits, no winner and no double settlement");
     }
 }

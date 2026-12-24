@@ -31,6 +31,8 @@ class ShopRules {
         return value;
     }
     double power(){return 2.5*count[42]+2*(count[45]+count[48])+4*(count[46]+count[47]+count[50])+4.5*count[49]+12*count[51]+10*units(52)+3*units(55)+count[58]+count[61]+count[65]+3*count[67]+count[69]+.5*count[72]+1.5*count[76];}
+    double magicBonus(){return .06*count[18]+.08*count[25]+.04*count[37]+.06*count[43]+.18*units(53)+.08*count[54]+.12*count[56]+.04*count[69];}
+    float magicDamage(float base){return (float)(base*(1+magicBonus()));}
     float drainMagic(){float n=0;for(int i=1;i<=count[54];i++)n+=.4f/i;return n;}
 
     static float diminishing(float base,int copies){return base*2*(1-Math.scalb(1f,-copies));}

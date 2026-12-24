@@ -401,6 +401,21 @@ public final class Core implements ModInitializer {
         var s=worlds.get(p.level().getServer());
         return s!=null&&s.draft.phase==Phase.PREPARE&&Traders.allowed(s,p)&&(Shop.key(t)>=0||Prizes.has(t,"arena_bought_book"));
     }
+    public static boolean revivalProtected(ServerPlayer p){
+        var s=worlds.get(p.level().getServer());
+        return s!=null&&s.waves.boosted(p);
+    }
+    public static float revivalDamage(net.minecraft.world.damagesource.DamageSource source,float damage){
+        if(source.getEntity() instanceof ServerPlayer p)return WaveRevival.damage(revivalProtected(p),damage);
+        if(source.getEntity() instanceof net.minecraft.world.entity.Mob m&&m.entityTags().contains("arena.helper")&&m.level() instanceof ServerLevel w){
+            var s=worlds.get(w.getServer());if(s!=null)for(var id:s.waves.revivals.keySet())
+                if(m.entityTags().contains("owner."+id))return WaveRevival.damage(WaveRevival.active(s.waves.revivals.get(id),s.server.getTickCount()),damage);
+        }
+        return damage;
+    }
+    static boolean combatProtected(Session s,ServerPlayer p){
+        return s.protectedPlayer(p)||s.draft.members.contains(p.getUUID())&&!Sasuke.combat(s,p);
+    }
     public static boolean protectedPlayer(ServerPlayer p){
         var s=worlds.get(p.level().getServer());return s!=null&&s.protectedPlayer(p);
     }
@@ -672,13 +687,15 @@ public final class Core implements ModInitializer {
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((e,d,amount)->{
             if(!(e.level() instanceof ServerLevel w))return true;
             var s=worlds.get(w.getServer());if(s==null)return true;
+            if(e instanceof ServerPlayer p&&(combatProtected(s,p)||s.waves.boosted(p)))return false;
+            if(d.getEntity() instanceof ServerPlayer p&&combatProtected(s,p))return false;
             if(d.getEntity() instanceof ServerPlayer caster&&caster!=e&&s.stores.get(caster.getUUID()) instanceof Shop source&&source.astral>0)return false;
             if(e.getType()==net.minecraft.world.entity.EntityTypes.SHEEP&&e.entityTags().contains("arena.construct")){
                 for(var a:s.stores.values())for(var entry:List.copyOf(a.relic.sheep.entrySet()))if(entry.getValue()==e){
                     var victim=entry.getKey();if(victim.isAlive())victim.hurtServer(w,d,amount);return false;
                 }
             }
-            if(e instanceof ServerPlayer sp&&s.ninja.get(sp.getUUID()) instanceof Trio t&&t.hero==Hero.JESTER&&t.visual()!=0)return false;
+            if(e instanceof ServerPlayer sp&&s.ninja.get(sp.getUUID()) instanceof Trio t&&t.hero==Hero.JESTER&&t.hidden>t.now())return false;
             if(d.getEntity()!=null&&d.getEntity().entityTags().contains("arena.puppet")&&(e instanceof ServerPlayer||e.entityTags().contains("arena.helper")))return false;
             if(d.getDirectEntity() instanceof net.minecraft.world.entity.projectile.arrow.AbstractArrow shot)
                 for(var state:s.ninja.values())if(state instanceof Trio t&&t.arrows.containsKey(shot)&&!Sasuke.enemy(s,t.player,e))return false;
@@ -717,6 +734,7 @@ public final class Core implements ModInitializer {
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity,source,amount)->{
             if(entity instanceof ServerPlayer p){
                 var s=worlds.get(p.level().getServer());
+                if(s!=null&&s.waves.revive(s,p))return false;
                 if(s!=null&&p instanceof BotPlayer bot&&s.draft.members.contains(p.getUUID())){
                     s.bots.defeated(bot);return false;
                 }
@@ -770,17 +788,18 @@ public final class Core implements ModInitializer {
             for(int i=0;i<=40;i++)Books.refresh(handler.player.getInventory().getItem(i));});
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{var s=worlds.get(server);if(s!=null)s.leave(handler.player,true);});
         CommandRegistrationCallback.EVENT.register((dispatcher,access,env)->commands(dispatcher));
-        ServerLivingEntityEvents.ALLOW_DAMAGE.register((e,dmg,amount)->!(e instanceof ServerPlayer p&&protectedPlayer(p))&&!(dmg.getEntity() instanceof ServerPlayer a&&protectedPlayer(a)));
         PlayerBlockBreakEvents.BEFORE.register((w,p,pos,st,be)->!(p instanceof ServerPlayer sp&&protectedPlayer(sp)));
         AttackEntityCallback.EVENT.register((p,w,hand,e,hit)->{
             if(p instanceof ServerPlayer sp){
-                if(protectedPlayer(sp))return InteractionResult.FAIL;
+                var s=worlds.get(sp.level().getServer());
+                if(s!=null&&(combatProtected(s,sp)||e instanceof ServerPlayer target&&(combatProtected(s,target)||s.waves.boosted(target))))return InteractionResult.FAIL;
                 Winter.prepare(sp,e);
             }
             return InteractionResult.PASS;
         });
-        UseBlockCallback.EVENT.register((p,w,hand,hit)->p instanceof ServerPlayer sp?Books.use(worlds.get(sp.level().getServer()),sp,hand):InteractionResult.PASS);
+        UseBlockCallback.EVENT.register((p,w,hand,hit)->p instanceof ServerPlayer sp?Shop.key(p.getItemInHand(hand))==0?Shop.use(sp,hand,null):Books.use(worlds.get(sp.level().getServer()),sp,hand):InteractionResult.PASS);
         UseEntityCallback.EVENT.register((p,w,hand,e,hit)->{
+            if(p instanceof ServerPlayer user&&Shop.key(p.getItemInHand(hand))==0)return Shop.use(user,hand,null);
             if(p instanceof ServerPlayer user&&e instanceof net.minecraft.world.entity.Mob mob&&Traders.role(e)<0&&Shop.key(p.getItemInHand(hand))>=0)return Shop.use(user,hand,mob);
             if(e.entityTags().contains("arena.guide")&&p instanceof ServerPlayer sp){
                 if(hand==InteractionHand.MAIN_HAND)worlds.get(sp.level().getServer()).join(sp);

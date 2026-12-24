@@ -10,5 +10,8 @@ final class DuelPlan {
             default -> n>=19 && n%2==1;
         };
     }
+    static int loser(double firstDamage,double secondDamage,boolean tieBreak){
+        return firstDamage>secondDamage?1:firstDamage<secondDamage?0:tieBreak?1:0;
+    }
     static int seconds(int n){return 60+Math.min(24,Math.max(0,n-3)/2)*5;}
 }

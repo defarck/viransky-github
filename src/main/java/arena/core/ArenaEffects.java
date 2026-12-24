@@ -31,13 +31,14 @@ final class ArenaEffects {
         m.setYRot(y);m.setYHeadRot(y);m.yBodyRot=y;
     }
     static void pure(Core.Session s,ServerPlayer p,LivingEntity q,float amount){
-        if(!Sasuke.enemy(s,p,q)||Wards.frozen(q)||Shop.of(p)!=null&&Shop.of(p).astral>0)return;
-        float lost=Math.min(amount,q.getHealth());
-        if(q instanceof ServerPlayer target)lost=Math.max(0,q.getHealth()-Shop.limit(target,q.getHealth()-lost));
-        if(lost>=q.getHealth()&&q instanceof ServerPlayer u&&s.waves.duel(u)&&!s.waves.fight.lethal){
-            u.setHealth(u.getMaxHealth());s.waves.fight.finish(s,u.getUUID());return;
+        if(!Sasuke.enemy(s,p,q)||Wards.frozen(q)||Shop.of(p)!=null&&Shop.of(p).astral>0||q instanceof ServerPlayer target&&Core.revivalProtected(target))return;
+        float before=q.getHealth();
+        q.setHealth(Math.max(0,before-Core.revivalDamage(p.damageSources().playerAttack(p),amount)));
+        float lost=Math.max(0,before-q.getHealth());
+        if(q.getHealth()<=0&&q instanceof ServerPlayer u&&s.waves.duel(u)&&!s.waves.fight.lethal){
+            s.waves.fight.recordDamage(u,p,lost);u.setHealth(u.getMaxHealth());s.waves.fight.finish(s,u.getUUID());return;
         }
-        Shop.reflect(q,p,lost);q.setHealth(q.getHealth()-lost);
+        Shop.reflect(q,p,lost);
         if(q.getHealth()<=0)q.die(p.damageSources().playerAttack(p));
     }
 }

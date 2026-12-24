@@ -16,6 +16,13 @@ public class ShopTest {
             }
             check(a.sellOne(k)==ShopRules.prices[k]/2&&a.used==0&&a.sellOne(k)==0);
         }
+        var magic=new ShopRules();
+        check(magic.magicDamage(30)==30);
+        // A complete formula result is multiplied by the same bonus as the HUD.
+        magic.count[18]=5;magic.count[25]=2;magic.count[37]=1;
+        check(Math.abs(magic.magicBonus()-.5)<.0001&&magic.magicDamage(30)==45);
+        magic.count[18]=10;magic.count[25]=4;magic.count[37]=2;
+        check(Math.abs(magic.magicBonus()-1)<.0001&&magic.magicDamage(30)==60);
         var weapons=new ShopRules();weapons.recordPurchase(48);
         check(weapons.cleaveRate()==.05f);
         weapons.recordPurchase(47);weapons.recordPurchase(52);
