@@ -37,7 +37,7 @@ jobs:
       - run: cargo tauri build --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
-          name: Viransky-Launcher-0.2.0-Windows
+          name: Viransky-Launcher-0.3.0-Windows
           path: |
             launcher/src-tauri/target/release/viransky-launcher.exe
             launcher/src-tauri/target/release/bundle/nsis/*.exe
