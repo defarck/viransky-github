@@ -7,13 +7,13 @@
     <a class="brand" href="#home" aria-label="Viransky"><div class="mark"><span></span><span></span></div><div>VIRANSKY<small>LAUNCHER</small></div></a>
     <nav aria-label="Навигация">
       <button class="nav active" data-page="home"><span class="navicon">⌂</span>Главная</button>
-      <button class="nav" data-page="account"><span class="navicon">◎</span>Аккаунт</button>
+      <button class="nav" data-page="account"><span class="navicon">◎</span>Профиль</button>
       <button class="nav" data-page="settings"><span class="navicon">⚙</span>Настройки</button>
     </nav>
-    <div class="side-bottom"><span class="dot"></span><span>Версия 0.1.0</span></div>
+    <div class="side-bottom"><span class="dot"></span><span>Версия 0.2.0</span></div>
   </aside>
   <main>
-    <header class="topbar"><h1 id="page-title">Главная</h1><button class="identity" data-page="account"><span class="avatar" id="avatar">V</span><span id="identity">Войти в Viransky</span><span class="arrow">›</span></button></header>
+    <header class="topbar"><h1 id="page-title">Главная</h1><button class="identity" data-page="account"><span class="avatar" id="avatar">V</span><span id="identity">Гость</span><span class="arrow">›</span></button></header>
     <section id="home" class="page active">
       <div class="hero">
         <div class="arena-art" aria-hidden="true"><div class="halo"></div><div class="ring ring-one"></div><div class="ring ring-two"></div><div class="obelisk"></div><div class="platform"></div><i class="shard s1"></i><i class="shard s2"></i><i class="shard s3"></i><i class="shard s4"></i></div>
@@ -27,38 +27,33 @@
           <div class="button-row"><button id="check" class="secondary">Проверить файлы</button><button id="install" class="secondary" disabled>Установить / обновить</button></div>
         </section>
         <section class="panel launch">
-          <p class="kicker">Готов к бою?</p><h3>Играть в CSC</h3><p id="launch-detail" class="muted">Войди в аккаунт проекта и проверь сборку.</p>
-          <button class="primary" id="play" disabled>Открыть Minecraft <span>›</span></button>
-          <small>Первая версия открывает установленный официальный лаунчер.</small>
+          <p class="kicker">Готов к бою?</p><h3>Играть в CSC</h3><p id="launch-detail" class="muted">Укажи ник гостя.</p>
+          <button class="primary" id="play" disabled>Играть <span>›</span></button>
+          <button class="secondary" id="open-only" disabled>Открыть Minecraft без обновления</button><small>Запуск через установленный официальный лаунчер. Выбери профиль CSC Fabric.</small>
         </section>
       </div>
     </section>
     <section id="account" class="page">
       <div class="account-layout">
         <section class="panel account-panel">
-          <div id="guest">
-            <p class="kicker">Аккаунт проекта</p><h2 id="auth-title">С возвращением.</h2><p class="muted">Войди в свой аккаунт Viransky или создай новый.</p>
-            <div class="tabs"><button id="login-tab" class="selected">Вход</button><button id="register-tab">Регистрация</button></div>
-            <form id="auth-form" autocomplete="on">
-              <label for="username">Игровой ник</label><input id="username" name="username" autocomplete="username" placeholder="Твой ник" required pattern="[A-Za-z0-9_]{3,16}" maxlength="16">
-              <label for="password">Пароль</label><input id="password" type="password" name="password" autocomplete="current-password" placeholder="Не менее 12 символов" required minlength="12" maxlength="128">
-              <button class="primary" id="auth-submit" type="submit">Войти</button>
-            </form>
-            <p id="auth-endpoint" class="muted endpoint"></p>
-            <p id="auth-message" class="message" role="status"></p>
-          </div>
-          <div id="signed-in" hidden><p class="kicker">Профиль</p><div class="big-avatar" id="profile-avatar">V</div><h2 id="profile-name"></h2><p class="muted">Ты вошёл в аккаунт Viransky.</p><button id="logout" class="secondary">Выйти из аккаунта</button><p id="logout-message" class="message" role="status"></p></div>
+          <p class="kicker">Локальный профиль</p><h2>Гостевой режим</h2>
+          <p class="muted">Пароль, регистрация и сервер аккаунтов не нужны. Ник хранится только на этом ПК.</p>
+          <form id="guest-form">
+            <label for="username">Ник Viransky</label><input id="username" name="username" placeholder="Твой ник" required pattern="[A-Za-z0-9_]{3,16}" maxlength="16">
+            <button class="primary" id="guest-save" type="submit">Сохранить ник</button>
+          </form>
+          <p id="guest-message" class="message" role="status"></p>
         </section>
-        <div class="account-note"><div class="large-mark">V</div><h3>Твой путь на арену.</h3><p>Аккаунт Viransky предназначен для нашего проекта и не заменяет аккаунт Minecraft.</p></div>
+        <div class="account-note"><div class="large-mark">V</div><h3>Твой путь на арену.</h3><p>Гостевой ник Viransky не является аккаунтом Minecraft и не заменяет авторизацию игры.</p></div>
       </div>
     </section>
     <section id="settings" class="page">
       <form id="settings-form" class="panel settings-panel">
         <h2>Настройки запуска</h2><p class="muted">Выдели отдельную папку для CSC, чтобы не менять обычную сборку Minecraft.</p>
-        <label for="service">Адрес сервиса Viransky</label><input id="service" required type="url" placeholder="https://…">
-        <p class="field-note">По умолчанию используется локальный сервис для разработки. Для удалённого сервиса нужен HTTPS.</p>
+        <label for="service">Адрес хранилища обновлений CSC</label><input id="service" required type="url" placeholder="https://…">
+        <p class="field-note">HTTPS-каталог с manifest.json и assets/. Не требуется локальный сервер. Используй только доверенный источник модов.</p>
         <label for="game-dir">Папка сборки</label><input id="game-dir" required placeholder="C:\Games\Viransky">
-        <label for="launcher-exe">Путь к установленному Minecraft Launcher (.exe)</label><input id="launcher-exe" placeholder="C:\…\MinecraftLauncher.exe">
+        <label for="launcher-exe">Minecraft Launcher (.exe) — необязательно</label><input id="launcher-exe" placeholder="Автоматический поиск">
         <div class="range-heading"><label for="memory">Оперативная память</label><strong id="memory-value">4 ГБ</strong></div>
         <input id="memory" type="range" min="2" max="16" step="1" value="4"><p class="field-note" id="jvm">Укажи этот параметр JVM в профиле Fabric: -Xmx4G</p>
         <div class="button-row"><button class="primary" type="submit">Сохранить</button><button class="secondary" id="copy-profile" type="button">Скопировать параметры</button></div>

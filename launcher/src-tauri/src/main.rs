@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use reqwest::{Client, Method};
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fs, io::{Read, Write}, path::{Path, PathBuf}, process::Command, time::Duration};
 use tauri::{AppHandle, Manager, State};
@@ -14,7 +14,21 @@ const MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Settings { service_url: String, game_dir: String, launcher_exe: String, memory_gb: u8 }
+struct Settings {
+    #[serde(default = "default_distribution")]
+    distribution_url: String,
+    #[serde(default)]
+    guest_nick: String,
+    game_dir: String,
+    launcher_exe: String,
+    memory_gb: u8,
+}
+fn default_distribution() -> String {
+    "https://raw.githubusercontent.com/defarck/viransky-github/main/launcher/distribution/".into()
+}
+fn valid_nick(nick: &str) -> bool {
+    (3..=16).contains(&nick.len()) && nick.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest { version: String, game_version: String, files: Vec<ModFile> }
@@ -28,19 +42,21 @@ fn error(e: impl std::fmt::Display) -> String { e.to_string() }
 fn settings_path(app: &AppHandle) -> Result<PathBuf> {
     Ok(app.path().app_data_dir().map_err(error)?.join("settings.json"))
 }
-fn service_url(value: &str) -> Result<Url> {
-    let mut url = Url::parse(value).map_err(|_| "Некорректный URL сервиса.")?;
-    let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
-    if !(url.scheme() == "https" || (local && url.scheme() == "http"))
-        || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some()
-        || url.query().is_some() || url.fragment().is_some() || url.path() != "/" {
-        return Err("Сервис должен использовать HTTPS; HTTP разрешён только для локальной разработки.".into());
+fn distribution_url(value: &str) -> Result<Url> {
+    let mut url = Url::parse(value).map_err(|_| "Некорректный URL обновлений.")?;
+    if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty()
+        || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
+        return Err("Адрес обновлений должен использовать HTTPS.".into());
     }
-    url.set_path("/");
+    if !url.path().ends_with('/') {
+        let path = format!("{}/", url.path());
+        url.set_path(&path);
+    }
     Ok(url)
 }
 fn validate_settings(s: &Settings) -> Result<()> {
-    service_url(&s.service_url)?;
+    distribution_url(&s.distribution_url)?;
+    if !s.guest_nick.is_empty() && !valid_nick(&s.guest_nick) { return Err("Ник: 3–16 латинских символов, цифры или _.".into()); }
     if !(2..=16).contains(&s.memory_gb) { return Err("Выбери 2–16 ГБ.".into()); }
     if !Path::new(&s.game_dir).is_absolute() { return Err("Укажи абсолютный путь к папке сборки.".into()); }
     if !s.launcher_exe.is_empty() && !Path::new(&s.launcher_exe).is_absolute() {
@@ -54,7 +70,8 @@ fn get_settings(app: AppHandle) -> Result<Settings> {
     match fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(error),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings {
-            service_url: "http://127.0.0.1:8765".into(),
+            distribution_url: default_distribution(),
+            guest_nick: String::new(),
             game_dir: path.parent().ok_or("Нет папки данных.")?.join("game").to_string_lossy().into_owned(),
             launcher_exe: String::new(), memory_gb: 4
         }),
@@ -88,19 +105,11 @@ async fn response_json(mut response: reqwest::Response) -> Result<Value> {
     if !status.is_success() { return Err(value["error"].as_str().unwrap_or("Сервис вернул ошибку.").to_string()); }
     Ok(value)
 }
-#[tauri::command]
-async fn account_request(app: AppHandle, action: String, username: Option<String>, password: Option<String>, token: Option<String>) -> Result<Value> {
-    let endpoint = match action.as_str() {
-        "register" => "api/register", "login" => "api/login", "logout" => "api/logout", "me" => "api/me",
-        _ => return Err("Неизвестная операция.".into())
-    };
-    let s = get_settings(app)?;
-    let mut req = client()?.request(if action == "me" {Method::GET} else {Method::POST}, service_url(&s.service_url)?.join(endpoint).map_err(error)?);
-    if action == "login" || action == "register" {
-        req = req.json(&json!({"username":username,"password":password}));
-    }
-    if let Some(token) = token { req = req.bearer_auth(token); }
-    response_json(req.send().await.map_err(|_| "Сервис аккаунтов недоступен. Проверь адрес в настройках.".to_string())?).await
+fn reserved_name(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    base.is_empty() || matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((base.starts_with("COM") || base.starts_with("LPT")) && base.len() == 4
+            && matches!(base.as_bytes()[3], b'0'..=b'9'))
 }
 fn validate_manifest(m: &Manifest) -> Result<()> {
     let mut names = HashSet::new();
@@ -108,7 +117,7 @@ fn validate_manifest(m: &Manifest) -> Result<()> {
         return Err("Сборка не опубликована или несовместима.".into());
     }
     for f in &m.files {
-        if f.name.len() > 100 || !f.name.ends_with(".jar") ||
+        if f.name.len() > 100 || !f.name.ends_with(".jar") || reserved_name(&f.name) ||
             !f.name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) ||
             !names.insert(f.name.to_ascii_lowercase()) || f.size == 0 || f.size > MAX_BYTES ||
             f.sha256.len() != 64 || !f.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
@@ -118,7 +127,12 @@ fn validate_manifest(m: &Manifest) -> Result<()> {
     Ok(())
 }
 async fn manifest(client: &Client, base: &Url) -> Result<Manifest> {
-    let value = response_json(client.get(base.join("api/manifest").map_err(error)?).send().await.map_err(|_| "Сервис обновлений недоступен.".to_string())?).await?;
+    let response = client.get(base.join("manifest.json").map_err(error)?).send().await
+        .map_err(|_| "Хранилище обновлений недоступно.".to_string())?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err("Сборка CSC ещё не опубликована разработчиком.".into());
+    }
+    let value = response_json(response).await?;
     let m: Manifest = serde_json::from_value(value).map_err(error)?;
     validate_manifest(&m)?;
     Ok(m)
@@ -177,7 +191,7 @@ async fn inspect_install(app: AppHandle, state: State<'_,InstallLock>, install: 
     let _guard = state.inner().0.lock().await;
     let s = get_settings(app)?;
     validate_settings(&s)?;
-    let base = service_url(&s.service_url)?;
+    let base = distribution_url(&s.distribution_url)?;
     let client = client()?;
     let m = manifest(&client,&base).await?;
     let dir = mods_dir(&s)?;
@@ -188,22 +202,93 @@ async fn inspect_install(app: AppHandle, state: State<'_,InstallLock>, install: 
     }
     Ok(InstallReport {version:m.version,total:m.files.len(),verified})
 }
-#[tauri::command]
-async fn open_minecraft(app: AppHandle, state: State<'_,InstallLock>) -> Result<()> {
-    let report = inspect_install(app.clone(),state,false).await?;
-    if report.verified != report.total { return Err("Сначала установи сборку CSC.".into()); }
-    let s = get_settings(app)?;
-    let path = Path::new(&s.launcher_exe);
-    if !path.is_file() || !path.is_absolute() || path.extension().and_then(|x| x.to_str()).map(|s|s.eq_ignore_ascii_case("exe")) != Some(true) {
-        return Err("В настройках укажи путь к установленному Minecraft Launcher (.exe).".into());
+// Launch the installed official client. No third-party executable is downloaded
+// and no Minecraft account or authentication token is manufactured.
+fn start_official(settings: &Settings) -> Result<()> {
+    if !settings.launcher_exe.is_empty() {
+        let path = Path::new(&settings.launcher_exe);
+        if !path.is_file() || !path.is_absolute() || path.extension().and_then(|x| x.to_str())
+            .map(|s| s.eq_ignore_ascii_case("exe")) != Some(true) {
+            return Err("Указанный Minecraft Launcher не найден. Очисти путь для автопоиска.".into());
+        }
+        Command::new(path).spawn().map_err(error)?;
+        return Ok(());
     }
-    // Never mint Minecraft credentials or launch the game with a fake session.
-    Command::new(path).spawn().map_err(error)?;
-    Ok(())
+    #[cfg(target_os = "windows")]
+    {
+        for env in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+            if let Some(root) = std::env::var_os(env) {
+                let path = PathBuf::from(root).join("Minecraft Launcher").join("MinecraftLauncher.exe");
+                if path.is_file() {
+                    Command::new(path).spawn().map_err(error)?;
+                    return Ok(());
+                }
+            }
+        }
+        // Microsoft's Store edition has a Start-menu app ID instead of a normal EXE.
+        use std::os::windows::process::CommandExt;
+        let status = Command::new("powershell.exe")
+            .creation_flags(0x08000000)
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                r"$a = Get-StartApps | Where-Object { $_.Name -eq 'Minecraft Launcher' } | Select-Object -First 1; if (-not $a) { exit 1 }; Start-Process explorer.exe -ArgumentList ('shell:AppsFolder\' + $a.AppID); if (-not $?) { exit 1 }"])
+            .status().map_err(error)?;
+        if status.success() { return Ok(()); }
+    }
+    Err("Установленный Minecraft Launcher не найден. Установи его или укажи путь в настройках.".into())
 }
+#[tauri::command]
+async fn open_minecraft(app: AppHandle, state: State<'_,InstallLock>, update: bool) -> Result<()> {
+    let settings = get_settings(app.clone())?;
+    if !valid_nick(&settings.guest_nick) { return Err("Сначала укажи гостевой ник.".into()); }
+    if update {
+        let report = inspect_install(app.clone(),state,true).await?;
+        if report.verified != report.total { return Err("Не все файлы CSC проверены.".into()); }
+    }
+    start_official(&settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn guest_validation() {
+        assert!(valid_nick("Arena_123"));
+        for bad in ["ab", "spaces here", "кириллица", "too_long_for_guest_name"] { assert!(!valid_nick(bad)); }
+    }
+    #[test] fn static_https_distribution() {
+        let u = distribution_url("https://example.org/csc").unwrap();
+        assert_eq!(u.join("manifest.json").unwrap().as_str(), "https://example.org/csc/manifest.json");
+        for bad in ["http://localhost:8765", "file:///tmp/mods/", "https://user@example.org/", "https://example.org/?x=1"] {
+            assert!(distribution_url(bad).is_err());
+        }
+    }
+    #[test] fn migrates_old_settings() {
+        let old = r#"{"serviceUrl":"http://127.0.0.1:8765","gameDir":"C:/game","launcherExe":"","memoryGb":4}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(s.distribution_url, default_distribution());
+        assert!(s.guest_nick.is_empty());
+    }
+    #[test] fn file_hash_verification() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("arena-core.jar");
+        let bytes = b"sample";
+        let f = ModFile { name:"arena-core.jar".into(),sha256:format!("{:x}",Sha256::digest(bytes)),size:bytes.len() as u64 };
+        assert!(!check(&path,&f).unwrap());
+        fs::write(&path,bytes).unwrap();
+        assert!(check(&path,&f).unwrap());
+        fs::write(&path,b"tamper").unwrap();
+        assert!(!check(&path,&f).unwrap());
+    }
+    #[test] fn manifest_rejects_invalid_names() {
+        for name in ["../bad.jar", "NUL.jar", "COM1.jar", "a/b.jar"] {
+            let m = Manifest { version:"1".into(),game_version:GAME.into(),files:vec![ModFile {name:name.into(),sha256:"0".repeat(64),size:1}] };
+            assert!(validate_manifest(&m).is_err());
+        }
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(InstallLock(tokio::sync::Mutex::new(())))
-        .invoke_handler(tauri::generate_handler![get_settings,save_settings,account_request,inspect_install,open_minecraft])
+        .invoke_handler(tauri::generate_handler![get_settings,save_settings,inspect_install,open_minecraft])
         .run(tauri::generate_context!()).expect("Viransky Launcher failed");
 }
